@@ -25,7 +25,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/KijitoAI/kijito-tools"
+Homepage = "https://kijito.ai"
 Repository = "https://github.com/KijitoAI/kijito-tools"
 "Bug Tracker" = "https://github.com/KijitoAI/kijito-tools/issues"
 
