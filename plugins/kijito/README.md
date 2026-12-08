@@ -32,8 +32,10 @@ starting from zero. It works the same way in claude.ai chat, in Cowork and in Cl
    marketplace**, enter `KijitoAI/kijito-tools`, then install **Kijito**. In Claude Code:
    `claude plugin marketplace add KijitoAI/kijito-tools` and `claude plugin install kijito@kijito-tools`.
 2. Connect the Kijito connector on the plugin's **Connectors** tab and sign in with your Kijito account
-   ([kijito.ai](https://kijito.ai)). If you already added Kijito as a custom connector, it
-   uses the same URL, so you see one set of tools.
+   ([kijito.ai](https://kijito.ai)). If you already added Kijito as a custom connector, Claude keeps
+   it as a separate connection to the same account: both work, and you can remove the custom one
+   so Claude has one set of Kijito tools. If Claude says Kijito needs you to sign in again, use the
+   Reconnect card in the chat or the plugin's Connectors tab.
 3. Start a conversation. Claude catches up on its own; you can also ask it to "catch up from Kijito" or
    to "save this to memory", ask it to "QA gate this", or type `/kijito:catch-up`, `/kijito:save` and `/kijito:qa-gate` in Cowork
    and Claude Code.
