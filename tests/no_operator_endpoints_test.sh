@@ -282,6 +282,7 @@ providers/monitor/LICENSE|^ *Copyright 2026 Arcada Labs$
 providers/monitor/NOTICE|^Copyright 2026 Arcada Labs$
 providers/monitor/NOTICE|^This product includes software developed (at|by) Arcada Labs( \(https://kijito\.ai\))?\.$
 providers/monitor/README.md|^Apache License 2\.0\. See \[`LICENSE`\]\(LICENSE\) and \[`NOTICE`\]\(NOTICE\)\. Copyright 2026 Arcada Labs\.$
+providers/monitor/README.md|^Built by \[Arcada Labs\]\(https://arcadalabs\.com/\?utm_source=github&utm_medium=readme&utm_campaign=kijito-inbox-monitor\)\.$
 providers/monitor/pyproject.toml|^authors = \[\{ name = "Arcada Labs", email = "[^"]*" \}\]$
 providers/monitor/package.json|^  "author": "Arcada Labs[^"]*",?$
 ALLOW
