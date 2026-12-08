@@ -20,8 +20,11 @@ starting from zero. It works the same way in claude.ai chat, in Cowork and in Cl
 - **Commands** `/kijito:catch-up`, `/kijito:save` and `/kijito:qa-gate` (Cowork and Claude Code; in
   chat they load as skills).
 - **A SessionStart hook** (Cowork and Claude Code; chat ignores hooks) that reminds Claude to catch up.
-  It stays silent when the kijito-tools Claude Code hook is already installed, so you never get two
-  reminders.
+  It is a short shell script (`hooks/session-start.sh`) that prints one paragraph of instructions and
+  exits. It uses no network. To avoid a second reminder when the kijito-tools Claude Code hook is
+  already installed, it checks whether `~/.claude/session-catchup-hint.sh` exists (or the same file in
+  `$CLAUDE_CONFIG_DIR`) and whether `~/.claude/settings.json` mentions `session-catchup-hint`; if both
+  are true it prints nothing. It reads no other file and writes nothing.
 
 ## Use it
 
