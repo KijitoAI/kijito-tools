@@ -18,10 +18,5 @@
     "kijito",
     "continuity",
     "mcp"
-  ],
-  "network": {
-    "hosts": [
-      "api.kijito.ai"
-    ]
-  }
+  ]
 }

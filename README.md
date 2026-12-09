@@ -56,9 +56,9 @@ come up, and `kijito-qa-gate`, which checks work in adversarial passes until two
 2. Open the plugin's **Connectors** tab and connect Kijito; it signs in with your Kijito account.
 3. Start a conversation. In Cowork and Claude Code you can also type `/kijito:catch-up` and `/kijito:save`.
 
-The plugin's SessionStart hook (Cowork and Claude Code only) stays silent when this repo's Claude Code
-hook is installed, so you never get two reminders. See [`plugins/kijito/README.md`](plugins/kijito/README.md)
-for what it sends and where.
+The plugin has no hooks and runs no scripts (Anthropic's plugin directory accepts those only from
+Verified organizations); in Claude Code, this repo's session catch-up hook does that job. See
+[`plugins/kijito/README.md`](plugins/kijito/README.md) for what it sends and where.
 
 ## Install
 

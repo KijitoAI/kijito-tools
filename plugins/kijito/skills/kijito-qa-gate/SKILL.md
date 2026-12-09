@@ -1,6 +1,6 @@
 ---
 name: kijito-qa-gate
-description: Run a QA gate before calling work done. Use when the user asks to QA, review, check, or gate something: adversarial passes from new angles until two in a row find nothing.
+description: "Run a QA gate before calling work done. Use when the user asks to QA, review, check, or gate something: adversarial passes from new angles until two in a row find nothing."
 ---
 
 # QA gate

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Kijito plugin for the Claude app (plugins/kijito) still installs on claude.ai and Cowork, and its
-# SessionStart hook never doubles the kijito-tools reminder.
+# The Kijito plugin for the Claude app (plugins/kijito) still installs on claude.ai and Cowork, and it
+# stays within what Anthropic's plugin directory accepts from an unverified organization.
 #
 # WHY THIS EXISTS. Each check below is a way the plugin breaks on a surface nobody tests by hand:
 #   • claude.ai caps a skill description at 200 characters. A longer one is a skill that does not
@@ -9,8 +9,7 @@
 #     The REPO root has a bin/ (the npm CLI), which is fine only because the marketplace points at the
 #     plugin subfolder, so that pointer is checked too.
 #   • The plugin's .mcp.json reaches every person who installs it, so it must carry no header or key.
-#   • The hook must stay silent where the kijito-tools hook is installed, and speak everywhere else.
-#     Both directions are tested: a hook that never prints passes a "silent" check forever.
+#   • The directory refuses hooks, scripts and the network field from an unverified organization.
 #
 #   bash tests/plugin_test.sh
 set -u
@@ -92,50 +91,17 @@ assert s == {"type": "http", "url": "https://api.kijito.ai/mcp"}, s
 assert not re.search(r"bearer|token|api[_-]?key|authorization|secret", raw, re.I)
 PY
 
-echo "== SessionStart hook: silent beside the kijito-tools hook, a reminder everywhere else =="
-HOOK="$PLUGIN/hooks/session-start.sh"
-grep -q 'hooks/session-start.sh' "$PLUGIN/hooks/hooks.json" \
-  && grn "hooks.json runs hooks/session-start.sh" || red "hooks.json does not run hooks/session-start.sh"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-run_hook() {  # $1 = HOME to use; prints stdout, records the exit code in $T/rc
-  env -i PATH="$PATH" HOME="$1" sh "$HOOK" > "$T/out" 2> "$T/err"; echo $? > "$T/rc"
-}
-expect() {  # $1 = label, $2 = silent|speaks
-  local rc out; rc=$(cat "$T/rc"); out=$(cat "$T/out")
-  [ "$rc" = 0 ] || { red "$1: exit $rc (must always be 0)"; return; }
-  [ -s "$T/err" ] && { red "$1: wrote to stderr: $(head -c 200 "$T/err")"; return; }
-  if [ "$2" = silent ]; then
-    [ -z "$out" ] && grn "$1: silent" || red "$1: printed a second reminder"
-  else
-    case "$out" in *kijito_startup*kijito-save*) grn "$1: prints the catch-up reminder" ;;
-                   *) red "$1: did not print the reminder (got: $(printf '%s' "$out" | head -c 120))" ;; esac
-  fi
-}
-# kijito-tools installed exactly the way providers/claude/install.sh installs it.
-mkdir -p "$T/both/.claude"
-: > "$T/both/.claude/session-catchup-hint.sh"
-printf '{"hooks":{"SessionStart":[{"matcher":"startup|clear|compact","hooks":[{"type":"command","command":"bash %s/.claude/session-catchup-hint.sh"}]}]}}\n' "$T/both" \
-  > "$T/both/.claude/settings.json"
-run_hook "$T/both";  expect "kijito-tools hook installed" silent
-mkdir -p "$T/none";  run_hook "$T/none"; expect "no ~/.claude at all" speaks
-mkdir -p "$T/script/.claude"; : > "$T/script/.claude/session-catchup-hint.sh"; echo '{}' > "$T/script/.claude/settings.json"
-run_hook "$T/script"; expect "script present but no settings entry (it never runs)" speaks
-mkdir -p "$T/entry/.claude"; cp "$T/both/.claude/settings.json" "$T/entry/.claude/settings.json"
-run_hook "$T/entry"; expect "settings entry present but the script is missing" speaks
-env -i PATH="$PATH" sh "$HOOK" > "$T/out" 2> "$T/err"; echo $? > "$T/rc"
-expect "HOME unset" speaks
-# The real installer, into a throwaway HOME: the hook must recognise what install.sh actually writes,
-# not only this test's picture of it. Skipped (not failed) where jq is missing, since install.sh needs it.
-if command -v jq >/dev/null 2>&1; then
-  mkdir -p "$T/real"
-  if (cd "$T/real" && HOME="$T/real" bash "$REPO/providers/claude/install.sh" >/dev/null 2>&1); then
-    run_hook "$T/real"; expect "after the real providers/claude/install.sh" silent
-  else
-    red "providers/claude/install.sh failed in a throwaway HOME, so the real-install case was not checked"
-  fi
-else
-  echo "  skip  real-installer case: jq is not installed"
-fi
+echo "== directory rules for an unverified organization: no hooks, no scripts, no network field =="
+# Anthropic's plugin directory refuses hooks, scripts and fields outside its allowed list from an
+# organization that is not Verified (portal validation, 2026-12-08), so the plugin ships none of them.
+[ ! -e "$PLUGIN/hooks" ] && grn "no hooks/ folder" || red "hooks/ is back: the directory refuses hooks from an unverified organization"
+scripts=$(find "$PLUGIN" -type f \( -name '*.sh' -o -name '*.py' -o -name '*.js' -o -name '*.mjs' -o -perm -u+x \) | sed "s|$PLUGIN/||")
+[ -z "$scripts" ] && grn "no scripts or executable files" || red "scripts in the plugin: $scripts"
+python3 -I - "$PLUGIN/.claude-plugin/plugin.json" <<'PY' && grn "plugin.json has no hooks or network field" || red "plugin.json carries hooks or network"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert "hooks" not in d and "network" not in d, sorted(d)
+PY
 
 echo
 echo "plugin_test: $pass passed, $fail failed"
