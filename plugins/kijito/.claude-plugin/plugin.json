@@ -10,6 +10,7 @@
   "homepage": "https://kijito.ai",
   "repository": "https://github.com/KijitoAI/kijito-tools",
   "documentationUrl": "https://kijito.ai/docs/quickstart",
+  "supportUrl": "https://kijito.ai/status",
   "privacyPolicyUrl": "https://kijito.ai/privacy",
   "termsOfServiceUrl": "https://kijito.ai/terms",
   "license": "Apache-2.0",
