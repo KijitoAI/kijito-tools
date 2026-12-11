@@ -14,7 +14,7 @@ A QA gate is how you prove work is done instead of saying it is. You attack the 
 3. **Two green in a row.** The gate passes at two CONSECUTIVE green passes. Any finding resets the count to zero: fix everything it found, then start counting again.
 4. **A new angle every pass.** Re-checking your own fixes is part of the red pass that found the problem, never a green pass. Each pass attacks from a different angle, for example: does every claim hold against the source; what is missing or left out; contradictions inside the work; the edge cases and failure paths; follow it end to end as the person who will use it; what the user asked for versus what was delivered; numbers and names checked one by one; what a skeptical expert would object to.
 5. **Check against reality.** Read the source, run it, measure it, open the file. "It looks right" is not a check.
-6. **Fresh eyes where you can.** If this host lets you start a separate reviewer (a subagent in Cowork or Claude Code), give it the work and the angle, not your conclusions. In a chat, review it yourself, and name the angle before each pass so it really is a different one.
+6. **Fresh eyes where you can.** If someone who has not seen your reasoning can review the work (the user, or a colleague they name), give them the work and the angle, not your conclusions. Otherwise review it yourself, and name the angle before each pass so it really is a different one.
 7. **It takes as long as it takes.** Do not stop at the first green, and never call the work done before the second. Do not invent categories ("critical fixed, rest later") to finish early: anything still open is still open.
 
 ## Report as you go

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Plugin 0.1.1, for the Claude directory's policy check.** The directory refused 0.1.0 (plugin path
+  `plugins/kijito`) for "files with commands or web addresses": the check reads the repository's top-level
+  README, and this one is the npm/PyPI package README, full of install steps, hook names and file names.
+  The directory submission now tracks the `claude-directory` branch: only the marketplace file, `plugins/kijito`,
+  a plain-prose README and the license. Keep that branch's `plugins/kijito` identical to main's (copy it
+  across after any plugin change). Also: the qa-gate skill no longer suggests starting a separate agent as a
+  reviewer (the check flags steps that start another AI agent); it suggests a person who has not seen the
+  reasoning instead.
 - **A Kijito plugin for the Claude app (chat and Cowork), not only Claude Code.** `plugins/kijito`,
   listed by a new `.claude-plugin/marketplace.json`, so `KijitoAI/kijito-tools` can be added as a
   marketplace in **Customize > Plugins** (install id `kijito@kijito-tools`). Plugin version 0.1.0. It
