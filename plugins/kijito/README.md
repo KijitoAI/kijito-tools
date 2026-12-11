@@ -9,7 +9,7 @@ Persistent memory for your AI across chats, Cowork and Claude Code. With this pl
 - **Save skill.** Claude saves one insight per memory, corrects what is now wrong instead of contradicting it, keeps a current-state note up to date, and never saves secrets.
 - **QA gate skill.** Before calling work done, Claude attacks it in adversarial passes, each from a new angle, fixes every finding, and stops only after two passes in a row find nothing. It keeps the gate's progress and lessons in memory.
 - **Three commands** that run those skills on request: catch up, save, and QA gate. In chat they load as skills.
-- **No hooks and no scripts.** The plugin is a connector, skills and commands only; it runs nothing on your machine.
+- **Nothing runs on your machine.** The plugin is a connector, skills and commands only.
 
 ## Use it
 
