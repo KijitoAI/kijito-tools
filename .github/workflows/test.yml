@@ -69,6 +69,10 @@ jobs:
           bash tests/no_operator_endpoints_test.sh
           bash tests/install_rollout_test.sh
           bash tests/install_rollout_test.sh --mutation
+          bash tests/connector_check_test.sh
+          bash tests/skills_prefix_test.sh
+          bash tests/recycle_target_test.sh
+          bash tests/readme_parity_test.sh
 
       - name: codex skills deploy
         run: |
@@ -88,6 +92,9 @@ jobs:
           bash tests/arm_status_self_test.sh
           bash tests/autosend_owner_test.sh
           bash tests/remote_control_optin_test.sh
+          bash tests/armed_outside_tmux_test.sh
+          bash tests/disarm_launcher_pane_test.sh
+          bash tests/context_window_test.sh
       - name: heartbeat, inbox self-test and status-line suites
         run: |
           bash tests/heartbeat_nonce_test.sh
@@ -102,6 +109,8 @@ jobs:
           bash tests/catchup_size_budget_test.sh --mutation
           bash tests/kijito_start_watched_test.sh --mutation
           bash tests/armed_token_precedence_test.sh --mutation
+          bash tests/heartbeat_done_test.sh
+          bash tests/catchup_persona_marker_test.sh
       - name: vendored monitor is byte-identical to its recorded upstream release, and its own suite passes
         run: |
           bash tests/vendored_monitor_test.sh
@@ -187,6 +196,8 @@ jobs:
               sys.exit("repository-only material leaked into the wheel/sdist: " + ", ".join(leaked))
           print(f"wheel {whl}: all provider assets present, no repository-only material (wheel + sdist)")
           PY
+          # npm and PyPI show the README packed here, so each artifact must carry this README exactly.
+          python3 scripts/check-readme-parity.py --packages "$TGZ" dist/*.whl dist/*.tar.gz
 
       # The installer must work from the built package, not only from a clone -- that is the path
       # npx and pipx users actually take.

@@ -5,7 +5,7 @@ description: Catch up at the start of a session so you continue rather than rest
 
 # Kijito Start — begin continuous, not cold
 
-Every session begins in the middle of ongoing work, not from zero. Kijito — your `mcp__kijito__*` tools, backed by the hosted Kijito service at `api.kijito.ai` — holds what the last session learned; this skill loads it before you touch the user's task, so you act on accumulated context instead of guessing.
+Every session begins in the middle of ongoing work, not from zero. Kijito — your Kijito tools (`kijito_startup`, `kijito_recall`, …), backed by the hosted Kijito service at `api.kijito.ai` — holds what the last session learned; this skill loads it before you touch the user's task, so you act on accumulated context instead of guessing.
 
 **This is optional.** The catch-up is just a few Kijito calls — `kijito_startup`, a couple of `kijito_get`s, an inbox check — and you can do them by hand any time. The skill exists because it runs the same way every session, not because the steps are hard. A SessionStart hook can also remind you passively; this skill is the active, thorough version.
 
@@ -16,7 +16,7 @@ Run `kijito_startup(persona="<P>", project="<J>")`. Pass both explicitly; do not
 - **Persona `<P>`**: the one your project `CLAUDE.md` names (or its `.kijito_persona` marker file), else `~/.claude/CLAUDE.md`.
 - **Project `<J>`: use exactly what setup recorded — never invent one.** In order: the project your project `CLAUDE.md` names; else the project your identity memory and current-state pointer were filed under (`kijito_startup(persona="<P>")` with no project shows them); else **omit `project=` entirely**. ⛔ **Never derive it from the directory name.** A guessed project files your reads and writes beside your real memory instead of in it, and the next session has to ask the human which one is right.
 
-It returns identity + recall + recent + goals, and reports whether your persona already exists.
+It returns identity + recall + recent + goals, and reports whether your persona already exists. (No `kijito_startup` tool under any prefix means Kijito is not connected: see Path B step 2, and add nothing if a Kijito tool exists under another name.)
 
 - **Existing persona** (has memories, an identity, a current-state pointer) → **Path A**.
 - **Brand-new persona/project** (no identity memory, empty inbox, nothing to resume) → **Path B**.
@@ -74,21 +74,26 @@ It returns identity + recall + recent + goals, and reports whether your persona 
 Do this **before writing any memory**, or the first writes land under the wrong owner.
 
 1. **Read the briefs.** Project `./CLAUDE.md` and `~/.claude/CLAUDE.md` — they tell you who you are here (persona, project, the rules of this codebase).
-2. **Fix the wiring if needed.** If `mcp__kijito__*` tools are absent, the project is missing `.mcp.json` and `.claude/settings.local.json` (`"enableAllProjectMcpServers": true`). `.mcp.json` points the server `kijito` at the hosted service, with your Kijito API key in the `KIJITO_API_TOKEN` environment variable (for example in the `env` block of `~/.claude/settings.json`):
-   ```json
-   {
-     "mcpServers": {
-       "kijito": {
-         "type": "http",
-         "url": "https://api.kijito.ai/mcp/?session=${CLAUDE_CODE_SESSION_ID}",
-         "headers": {
-           "Authorization": "Bearer ${KIJITO_API_TOKEN}"
+2. **Check the wiring — any Kijito connection counts.** The tools carry a prefix that depends on how Kijito is connected: `mcp__kijito__*` (a server named `kijito`), `mcp__plugin_kijito_kijito__*` (the Kijito plugin), `mcp__claude_ai_Kijito_ai__*` (a claude.ai connector), or another server name the user chose. **If you have `kijito_startup` under ANY prefix, Kijito is connected: use those tools and add nothing.** ⛔ Never add a second Kijito server beside one that already works: two connections to one account give you two copies of every tool, and the person a second sign-in or a key to manage for nothing.
+   Only when no Kijito tool exists under any prefix, tell the person how to connect and stop there (new MCP tools load only on a fresh launch):
+   - **No account yet:** sign up at https://kijito.ai/signup.
+   - **Connect (sign-in, the simplest):** in a terminal, `claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp`, then restart Claude Code, type `/mcp`, choose `kijito` and sign in. Or install the plugin: `claude plugin install kijito@anthropic-plugin-directory`.
+   - **Connect with an API key (for unattended panes, where nobody is there to sign in again):** the person creates a key on https://kijito.ai/account (API keys) and puts it, never into the conversation, in the `KIJITO_API_TOKEN` environment variable (for example the `env` block of `~/.claude/settings.json`), and give the project a `.mcp.json` plus `.claude/settings.local.json` with `"enableAllProjectMcpServers": true`:
+     ```json
+     {
+       "mcpServers": {
+         "kijito": {
+           "type": "http",
+           "url": "https://api.kijito.ai/mcp/?session=${CLAUDE_CODE_SESSION_ID}",
+           "headers": {
+             "Authorization": "Bearer ${KIJITO_API_TOKEN}"
+           }
          }
        }
      }
-   }
-   ```
-   The `?session=` parameter records which session wrote each memory and message. `${CLAUDE_CODE_SESSION_ID}` expands only when the launcher exports it (`~/.claude/claude-armed.sh` does); with a plain `claude` launch the server simply records no session. New MCP tools load only on a fresh launch.
+     ```
+     The `?session=` parameter records which session wrote each memory and message. `${CLAUDE_CODE_SESSION_ID}` expands only when the launcher exports it (`~/.claude/claude-armed.sh` does); with a plain `claude` launch the server simply records no session.
+   - Then: after the restart, type `set up Kijito`.
 3. **Choose the project once, and record it.** Use the project your `CLAUDE.md` names; if it names none, pick a short name and write it into the project `CLAUDE.md` (or name it in your pointer), so every later session passes the same value instead of guessing.
 4. **Write the identity memory.** One memory establishing persona + project + what this work is. Pass `persona` + `project` on it (and on every write after).
 5. **Open AND arm the inbox.** The first `kijito_hive_inbox(persona="<P>")` provisions the inbox; a brand-new persona just gets an empty one (not an error). Then arm the live consumer exactly as in Path A step 4b. A new persona is still reachable; don't skip this because the inbox is empty.

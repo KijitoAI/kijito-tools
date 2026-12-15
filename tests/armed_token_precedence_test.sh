@@ -5,7 +5,9 @@
 # var is EMPTY lets a pane launched from a long-lived tmux server inherit the server's global env, so
 # after a key renewal (which lands in the file) new panes still get the OLD key — until it expires.
 #
-# Runs the REAL launcher with a stand-in `claude` that records the token it was given.
+# Runs the REAL launcher with a stand-in `claude` that records the token it was given. Outside tmux the
+# launcher refuses unless KIJITO_ARMED_OUTSIDE_TMUX=1 (tests/armed_outside_tmux_test.sh), which these
+# checks set: the token choice does not depend on the pane.
 #
 #   bash tests/armed_token_precedence_test.sh              # run the checks
 #   bash tests/armed_token_precedence_test.sh --mutation   # ALSO prove the checks can fail
@@ -26,7 +28,7 @@ launch() {  # $1 = launcher; rest = extra env. Prints the launcher's stderr; the
   : > "$T/got"
   ( cd "$T/proj" && env -u TMUX -u TMUX_PANE -u WTMUX_PANE -u WTMUX_PID -u KIJITO_API_TOKEN -u KIJITO_API_TOKEN_FILE \
       -u KIJITO_API_TOKEN_PREFER_ENV -u KIJITO_REMOTE_CONTROL HOME="$T/home" PATH="$T/bin:$PATH" KIJITO_LC_DIR="$T/lc" \
-      KIJITO_HEARTBEAT=0 CLAUDE_PROJECT_DIR="$T/proj" "$@" bash "$armed" 2>&1 >/dev/null )
+      KIJITO_HEARTBEAT=0 KIJITO_ARMED_OUTSIDE_TMUX=1 CLAUDE_PROJECT_DIR="$T/proj" "$@" bash "$armed" 2>&1 >/dev/null )
 }
 
 check() {

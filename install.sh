@@ -66,8 +66,8 @@ usage() {
   echo "default provider: claude"
   echo "  claude provider args:  --persona <name>   name this folder's persona (writes .kijito_persona)"
   echo
-  echo "rollout safety (git checkouts only):"
-  echo "  --from-main       fetch origin/main and install exactly its tree (recommended)"
+  echo "rollout safety (git checkouts only; npx / pipx installs are the release and need neither):"
+  echo "  --from-main       fetch origin/main and install exactly its tree (recommended in a git checkout)"
   echo "  --allow-branch    deliberately install the current (off-main) branch's bytes"
 }
 
@@ -140,7 +140,7 @@ EOF
 
 from_main_install() {
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || {
-    echo "ERROR: --from-main needs a git checkout of kijito-tools (this is a packaged install)." >&2
+    echo "ERROR: --from-main needs a git checkout of kijito-tools. This is a packaged install (npx / pipx), which is already the release: run it without --from-main." >&2
     exit 3; }
   # Fetch into the remote-tracking ref explicitly, so the ref we read below is the one we just fetched
   # whatever fetch refspec this clone happens to have configured.

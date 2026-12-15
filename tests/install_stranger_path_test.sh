@@ -46,16 +46,21 @@ if grep -q 'SECRETVALUE' <<<"$out"; then red "the installer printed a credential
 # (With no persona the check is SKIPPED, not reported as COULD NOT MEASURE, but it must still name the
 # command that sets the inbox up and say it is not set up.)
 if grep -q 'kijito-inbox-start.sh --persona <name>' <<<"$out" && grep -q 'Inbox check skipped: no persona is set' <<<"$out"; then
-  grn "no persona yet: the installer ends by naming the start-and-prove command"
+  grn "no persona yet: the installer names the start-and-prove command"
 else red "the installer does not name the start-and-prove step: $(grep -iA3 'wake path\|inbox' <<<"$out" | tail -5)"; fi
 
-# ── the autonomy doctrine is offered, not pushed ─────────────────────────────────────────────────
+# ── the autonomy doctrine is offered, not pushed — and it is REQUIRED for the loop, so it says so ───
+# It used to be offered as wholly optional, and an install that followed that never recycled: the loop's
+# trigger lives only in the snippet. So the installer says the loop needs it, and that nothing else does.
 if grep -q 'Next: add the doctrine snippet' <<<"$out"; then red "still instructs a new user to add the autonomy doctrine"
 else grn "no instruction to add the autonomy doctrine"; fi
-if grep -q 'Optional — only if you want it' <<<"$out" && grep -q 'add it to ~/.claude/CLAUDE.md only if you want that' <<<"$out" \
-   && grep -q 'self-clear loop that lets an agent clear its own context' <<<"$out"; then
+if grep -q 'self-clear loop (only if you want it)' <<<"$out" && grep -q 'add it to ~/.claude/CLAUDE.md only if you want the loop' <<<"$out" \
+   && grep -q 'Memory, the inbox and the status line work without it' <<<"$out" && grep -q 'It changes how' <<<"$out"; then
   grn "the doctrine is an opt-in that says, in plain words, what it would change"
 else red "the opt-in consent text is missing or incomplete: $(grep -iA4 'doctrine\|snippet' <<<"$out" | head -6)"; fi
+if grep -q 'The self-clear loop needs the CLAUDE.md snippet' <<<"$out" && grep -q 'without it an' <<<"$out"; then
+  grn "it says the self-clear loop needs the snippet (no longer 'optional' for that)"
+else red "the installer does not say the loop needs the snippet"; fi
 # The tmux note prints only when tmux is ABSENT, and CI and the machines have it - so hide it: a private PATH
 # mirroring every tool except tmux (the same trick windows_detect_test.sh uses for PowerShell).
 NOTMUX="$T/notmux"; mkdir -p "$NOTMUX"

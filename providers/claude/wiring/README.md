@@ -23,6 +23,13 @@ The backup heartbeat is what recovers it:
 3. **It clears.** As soon as a consumer is attached again the alert and the status-line flag go away
    (`HEARTBEAT_STREAM_CONSUMED` in the log).
 
+**It leaves a finished pane alone.** When the agent's work is done it runs
+`~/.claude/arm-session.sh done` (the CLAUDE.md snippet and the nudge text both say so). The heartbeat
+then logs `HEARTBEAT_SKIP … work marked done` once and stops nudging that idle pane, which it would
+otherwise do once per quiet window for as long as the pane stays idle. The pane stays armed, and the
+deaf-inbox nudge above still fires. `~/.claude/arm-session.sh resume` (or re-arming with `on`, or a new
+`claude-armed.sh` launch) turns the idle nudges back on (`HEARTBEAT_RESUME` in the log).
+
 ⛔ **It never types into a menu.** Claude Code's folder-trust dialog has "No, exit" as an option, so an
 Enter sent there could end the session. If the pane shows the trust dialog, or any numbered selection
 menu, the heartbeat logs `HEARTBEAT_SKIP … shows an interactive menu` and sends nothing. Answer that
@@ -83,7 +90,7 @@ above exist.
 ## Checking it
 
 `grep HEARTBEAT ~/.claude/.lifecycle/lifecycle.log`. You should see `HEARTBEAT_START` once, then
-`HEARTBEAT_SKIP` lines if the pane is unarmed, and `HEARTBEAT_NUDGE` only after a full quiet window
+`HEARTBEAT_SKIP` lines if the pane is unarmed or marked done, and `HEARTBEAT_NUDGE` only after a full quiet window
 (default 4 × 300s = 20 min of byte-identical pane output).
 `HEARTBEAT_UNCONSUMED_STREAM` means mail is arriving and nothing is reading it; it should be followed by
 a `HEARTBEAT_NUDGE` and then `HEARTBEAT_STREAM_CONSUMED` once the session has re-armed.

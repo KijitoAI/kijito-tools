@@ -142,8 +142,10 @@ if [ "$FRESH" = 0 ]; then
   BAK="$SET_REAL.bak.$(date +%Y%m%d%H%M%S)"
   cp "$SET_REAL" "$BAK"; chmod 0600 "$BAK"   # a backup of a secret is still a secret
 fi
-HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" \
-  '{matcher:"startup|clear|compact", hooks:[{type:"command", command:$cmd}]}')
+# One SessionStart group, two commands: the catch-up hint, and the connector check, which says so (to the
+# person and to the agent) when no Kijito MCP server is configured, and prints nothing otherwise.
+HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" --arg kc "bash $DEST/kijito-connector-check.sh" \
+  '{matcher:"startup|clear|compact", hooks:[{type:"command", command:$cmd}, {type:"command", command:$kc}]}')
 jq --arg home "$DEST" --argjson hook "$HOOK" '
   .statusLine = {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0}
   | .totalTokensReminder = (.totalTokensReminder // "countdown")
@@ -151,7 +153,7 @@ jq --arg home "$DEST" --argjson hook "$HOOK" '
   | .hooks = (.hooks // {})
   | .hooks.SessionStart = (
       ((.hooks.SessionStart // [])
-        | map(select([ (.hooks[]?.command // "") ] | any(test("session-catchup-hint")) | not)))
+        | map(select([ (.hooks[]?.command // "") ] | any(test("session-catchup-hint|kijito-connector-check")) | not)))
       + [$hook] )
 ' "$SET_REAL" > "$SET_REAL.tmp"
 jq -e . "$SET_REAL.tmp" >/dev/null
@@ -182,25 +184,32 @@ if [ "$FRESH" = 1 ]; then
 else
   echo "✓ settings.json merged, mode 0600 (backup: $BAK)"
 fi
+echo "  (it sets the status line, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
 
+# ── IS KIJITO CONNECTED? ─────────────────────────────────────────────────────────────────────────
+# Everything above installs the toolkit; none of it is memory. Memory needs a Kijito MCP server in Claude
+# Code, and an installer that ends without saying whether there is one leaves a GitHub or npm visitor
+# with no path to an account. So ask, by the same check the SessionStart hook runs (read-only: it never
+# prints or reads out a value, only where a connection was found), and when there is none print the
+# exact command.
 echo
-# ⛔ OPT-IN, IN PLAIN WORDS. The snippet is doctrine for autonomous agents (self-clear, armed panes);
-# instructing every new user to add it would go further than what they agreed to. Nothing installed
-# above needs it, so offer it and say what it would change.
-echo "Optional — only if you want it: $DEST/kijito-tools.CLAUDE.md.snippet is a doctrine for"
-echo "autonomous agents: a context self-check, a catch-up step at session start, and"
-echo "a self-clear loop that lets an agent clear its own context in a terminal pane you have armed."
-echo "Memory, the inbox and the status line work without it. It changes how your agent behaves, so"
-echo "read it first; add it to ~/.claude/CLAUDE.md only if you want that."
-echo
-# ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and
-# nothing tells the user that a RUNNING session cannot pick them up. A restart note buried at the end
-# of a sentence about something else is the same as not saying it.
-echo "⚠️  RESTART CLAUDE CODE NOW. Hooks, skills and the status line are read at session START:"
-echo "    a session that is already running will NOT see anything installed above, and the skills"
-echo "    will look missing rather than broken. Quit and relaunch before judging the install."
-echo
-echo "Verify context self-check now:  ~/.claude/myctx.sh"
+echo "── Kijito connection ──────────────────────────────────────────────────────────────────────"
+KC_STATUS=""
+if [ -r "$DEST/kijito-connector-check.sh" ]; then
+  KC_STATUS="$(bash "$DEST/kijito-connector-check.sh" --status "$PWD" 2>/dev/null || true)"
+fi
+case "$KC_STATUS" in
+  found:*)
+    KIJITO_CONNECTED=1
+    echo "✓ Kijito is configured for Claude Code: ${KC_STATUS#found: }." ;;
+  *)
+    KIJITO_CONNECTED=0
+    echo "→ Kijito is not connected to Claude Code yet. To connect, run:"
+    echo "      claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp"
+    echo "  then start Claude Code, type /mcp, choose kijito and sign in."
+    echo "  Or use the Kijito plugin instead:  claude plugin install kijito@anthropic-plugin-directory"
+    echo "  No Kijito account yet? https://kijito.ai/signup  (API keys, e.g. for unattended panes: https://kijito.ai/account)" ;;
+esac
 
 # ── PROVE THE WAKE PATH RATHER THAN DECLARING IT ─────────────────────────────────────────────────
 # An installer that prints ✓ lines and exits 0 has reported on ITSELF. The thing the user actually
@@ -293,4 +302,41 @@ elif [ -x "$DEST/inbox-selftest.sh" ]; then
   fi
 else
   echo "⚠️  inbox-selftest.sh was not installed, so the wake path was NOT verified."
+fi
+
+# ── THE SELF-CLEAR LOOP NEEDS THE SNIPPET ────────────────────────────────────────────────────────────
+# ⛔ SAY WHAT IT IS FOR, AND DO NOT PUSH IT AT EVERYONE. The snippet is doctrine for autonomous agents:
+# nothing above needs it for memory, the inbox or the status line, and it changes how an agent behaves.
+# But it is REQUIRED for the self-clear loop: self-clear.sh never measures context itself, so the
+# "recycle at about 60%" trigger lives only in that text. This used to be offered as wholly "optional",
+# and an install that followed it never recycled, with nothing saying why.
+echo
+echo "── self-clear loop (only if you want it) ──────────────────────────────────────────────────"
+echo "The self-clear loop needs the CLAUDE.md snippet: $DEST/kijito-tools.CLAUDE.md.snippet"
+echo "Its trigger (recycle at about 60% of the measured context window) lives there, so without it an"
+echo "armed pane never recycles. Memory, the inbox and the status line work without it. It changes how"
+echo "your agent behaves, so read it first; add it to ~/.claude/CLAUDE.md only if you want the loop."
+echo "Armed panes also need tmux: start tmux first, then launch with ~/.claude/claude-armed.sh."
+
+# ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
+# ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and
+# nothing tells the user that a RUNNING session cannot pick them up.
+# ⛔ AND END WHERE THE PERSON SEES IT WORK, NOT AT A TOOL CHECK. This used to end at "Verify context
+# self-check now: ~/.claude/myctx.sh", which fails in the plain terminal the installer runs in (myctx
+# measures a Claude Code session, and a terminal is not one). The point of the install is a second
+# session that remembers the first, so the last lines walk there.
+echo
+echo "⚠️  RESTART CLAUDE CODE NOW. Hooks, skills and the status line are read at session START:"
+echo "    a session that is already running will NOT see anything installed above, and the skills"
+echo "    will look missing rather than broken. Quit and relaunch before judging the install."
+echo "    (The context meter measures the session it runs in: ask your agent to run ~/.claude/myctx.sh.)"
+echo
+echo "Next:"
+if [ "${KIJITO_CONNECTED:-0}" = 1 ]; then
+  echo "  1. Start a new Claude Code session and type:  set up Kijito"
+  echo "  2. In a later session, ask:  what did I tell you to remember?"
+else
+  echo "  1. Connect Kijito (the claude mcp add command above), then start Claude Code and sign in with /mcp."
+  echo "  2. In that new session, type:  set up Kijito"
+  echo "  3. In a later session, ask:  what did I tell you to remember?"
 fi

@@ -30,4 +30,9 @@ jobs:
       - run: bash tests/vendored_monitor_test.sh
       - run: pipx run build          # builds sdist + wheel into dist/
       - run: pipx run twine check dist/*
+      # The package page shows the README built into these files. It must be this tag's README, before
+      # publishing (what is built) and after (what PyPI serves).
+      - run: python3 scripts/check-readme-parity.py --packages dist/*.whl dist/*.tar.gz
       - uses: pypa/gh-action-pypi-publish@release/v1   # v1.11+ attaches attestations by default
+      - name: the published README is this tag's README
+        run: python3 scripts/check-readme-parity.py --published "$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" --only pypi

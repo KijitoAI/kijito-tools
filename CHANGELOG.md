@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+- **From a repo or a package to a session that remembers.** The installer now checks whether a Kijito MCP
+  server is configured for Claude Code (user and project MCP settings, enabled plugins, claude.ai
+  connectors; read-only, it prints only where it found one). With none it prints the exact command,
+  `claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp`, then `/mcp` to sign in,
+  the plugin route, and https://kijito.ai/signup and https://kijito.ai/account. It ends at the payoff:
+  restart, type "set up Kijito", and in a later session ask what you told it to remember (it used to end at
+  `~/.claude/myctx.sh`, which fails in a plain terminal). A second SessionStart hook,
+  `kijito-connector-check.sh`, shows the person the same command (`systemMessage`) and tells the agent to
+  repeat it in its first reply, and is silent when Kijito is configured (`KIJITO_CONNECTOR_CHECK=0` turns it
+  off). The README's Install section now starts with prerequisites (tmux, python3, jq), an account, and the
+  connect step, and every path ends with "set up Kijito".
+- **`myctx.sh` uses the session's real context window.** It assumed 1M, so a 200k session at 150k tokens read
+  "15% of 1000k". The status line now reads the window from the field Claude Code actually sends
+  (`context_window.context_window_size`; it read `total_tokens`, which Claude Code does not send, so it showed
+  `/1m` too) and records it per session; `myctx.sh` uses that, then `CTX_WINDOW`, then 1M with a note on
+  stderr. A 1M session's figure is unchanged. Run outside a Claude Code session, `myctx.sh` now says to run it
+  inside one.
+- **One recycle target: about 60% of the measured window.** The CLAUDE.md snippet (which said ~75-80%), the
+  heartbeat nudge, the README and the installer say the same number; the status line is green below 60%,
+  yellow from 60%, red from 70% (it was red from 80%). The README and the installer now say the snippet is
+  required for the self-clear loop (its trigger lives there); memory, the inbox and the status line still
+  work without it.
+- **`claude-armed.sh` refuses to start outside tmux** (exit 4, with "start tmux first"); it used to start
+  claude unarmed without a word. `KIJITO_ARMED_OUTSIDE_TMUX=1` launches anyway.
+- **`arm-session.sh off` works in a pane `claude-armed.sh` launched.** It writes a per-pane disarm marker
+  (same session fingerprint as the arm marker) that self-clear, the post-/clear auto-send and the heartbeat
+  honour over `KIJITO_AUTOCATCHUP=1`; `on` or a new armed launch lifts it. Where the marker cannot be written it
+  still refuses (exit 3), now naming the launcher and saying to quit that claude.
+- **`arm-session.sh done` / `resume`.** A finished armed pane was nudged by the heartbeat about every 20
+  minutes forever; `done` stops the idle nudge until `resume` (the deaf-inbox nudge still fires). The nudge
+  and the snippet tell the agent to run it.
+- **SessionStart hook: the persona from `.kijito_persona` is used.** With a marker but no
+  kijito-inbox-monitor installed, the hook said there was no marker and printed a `<persona>` template; it now
+  names the persona, the `kijito-inbox-start.sh` command for it, and that the add-on is not installed. The
+  catch-up line fills in `kijito_startup(persona="<the marker's persona>")`; with no marker it says no persona
+  is recorded and how to record one.
+- **Skills accept any Kijito tool prefix** (`mcp__kijito__*`, `mcp__plugin_kijito_kijito__*`,
+  `mcp__claude_ai_Kijito_ai__*`); kijito-start no longer tells someone with working Kijito tools to add a
+  second server.
+- **Docs:** the README names the three skills, the plugin id from Anthropic's built-in directory
+  (`kijito@anthropic-plugin-directory`), what the installer writes (including `totalTokensReminder:
+  "countdown"`), the permissions an unattended pane needs (the installer writes none), `KIJITO_HEARTBEAT=0`,
+  and a table of the environment variables. `--help` no longer recommends `--from-main` for packaged installs.
+  The plugin README and the Codex setup doc end at the payoff.
+- **The packaged README must be the repo's.** `scripts/check-readme-parity.py` compares the npm tarball, wheel
+  and sdist with README.md (CI and both publish workflows), and the published release with the tag's README
+  after publishing.
 - **Plugin 0.1.1, for the Claude directory's policy check.** The directory refused 0.1.0 (plugin path
   `plugins/kijito`) for "files with commands or web addresses": the check reads the repository's top-level
   README, and this one is the npm/PyPI package README, full of install steps, hook names and file names.

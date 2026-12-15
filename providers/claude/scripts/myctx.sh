@@ -20,13 +20,44 @@ set -u
 command -v jq >/dev/null 2>&1 || {
   echo "myctx: UNMEASURABLE — jq is not on PATH, so the token ledger cannot be read." >&2; exit 1; }
 
-sid="${CLAUDE_CODE_SESSION_ID:?CLAUDE_CODE_SESSION_ID not set}"
+# It measures the Claude Code session it runs in, so it needs that session's id, which Claude Code puts
+# in the environment of the commands it runs. A plain terminal has none: say what to do instead.
+sid="${CLAUDE_CODE_SESSION_ID:-}"
+if [ -z "$sid" ]; then
+  echo "myctx: run this inside a Claude Code session: ask your agent to run ~/.claude/myctx.sh." >&2
+  echo "       It measures the session it runs in, and this shell is not one (CLAUDE_CODE_SESSION_ID is not set)." >&2
+  exit 1
+fi
 # Quote the search root: an unquoted ~/.claude/projects breaks on a HOME containing spaces, which
 # is not exotic on macOS.
 f=$(find "$HOME/.claude/projects" -name "$sid.jsonl" 2>/dev/null | head -1)
 [ -z "$f" ] && { echo "myctx: UNMEASURABLE — no transcript for session $sid" >&2; exit 1; }
 
-win="${CTX_WINDOW:-1000000}"
+# ── THE WINDOW: the real one, never a guess that looks like a measurement ──────────────────────────
+#   1. what the status line recorded for this session ($KIJITO_LC_DIR/ctx-window.<session id>): Claude
+#      Code hands the status line context_window.context_window_size, and statusline-context.sh writes it;
+#   2. else CTX_WINDOW (tokens, e.g. 200000), for sessions without the kijito-tools status line;
+#   3. else 1,000,000, with a note on stderr saying it is assumed.
+# On a 1M session all three agree, so its figure is unchanged. On a 200k session step 1 or 2 turns
+# "15% of 1000k" into "75% of 200k", which is the number the recycle target is about.
+win=""
+case "$sid" in *[!A-Za-z0-9_-]*) ;; *)
+  rec="${KIJITO_LC_DIR:-$HOME/.claude/.lifecycle}/ctx-window.$sid"
+  if [ -r "$rec" ]; then
+    w=$(head -n1 "$rec" 2>/dev/null | tr -d '[:space:]')
+    case "$w" in ''|*[!0-9]*) ;; *) [ "$w" -gt 0 ] 2>/dev/null && win=$w ;; esac
+  fi ;;
+esac
+if [ -z "$win" ] && [ -n "${CTX_WINDOW:-}" ]; then
+  case "$CTX_WINDOW" in
+    *[!0-9]*) echo "myctx: ignoring CTX_WINDOW='$CTX_WINDOW' (not a whole number of tokens)" >&2 ;;
+    *) [ "$CTX_WINDOW" -gt 0 ] 2>/dev/null && win=$CTX_WINDOW ;;
+  esac
+fi
+if [ -z "$win" ]; then
+  win=1000000
+  echo "myctx: window assumed 1000k (no window recorded for this session by the kijito-tools status line; set CTX_WINDOW=<tokens> if yours is smaller)" >&2
+fi
 used=$(jq -s 'map(select(.type=="assistant" and .message.usage!=null).message.usage)|last // {}
               |(.input_tokens//0)+(.cache_read_input_tokens//0)+(.cache_creation_input_tokens//0)' "$f")
 

@@ -189,9 +189,9 @@ grep -q 'SELFCLEAR_FIRE .*ctx=UNMEASURABLE' "$LCT/lifecycle.log" && ok "records 
 
 echo "== arm-session.sh 'off' must not report a disarm it cannot deliver =="
 # ⛔ REGRESSION GUARD FOR A CONTROL THAT COULD LIE. Arming is an OR of two inputs — the pane marker and
-# the machine-wide KIJITO_AUTOCATCHUP=1 — and `off` can only remove the marker. On a machine where the
-# env var is set, an `off` that deletes a file nothing consults and prints "AUTONOMY OFF: self-clear
-# refused" leaves self-clear permitted. A human handing a pane back would believe the pane was theirs.
+# KIJITO_AUTOCATCHUP=1 in the environment. An `off` that only deleted the marker and printed "AUTONOMY OFF:
+# self-clear refused" would leave self-clear permitted where the env var is set, and a human handing a pane
+# back would believe the pane was theirs. So off also writes a disarm marker, and refuses where it cannot.
 # ★ Both directions, because that is the whole lesson: `off` must SUCCEED when the marker is the only
 # input, and REFUSE when it is not. A test of only the refusal would pass against a script that
 # always refuses — which is an outage, not a fix.
@@ -210,15 +210,20 @@ chk "off SUCCEEDS when the marker is the only input" 0 $r
 case "$out" in *"AUTONOMY OFF"*) ok "off says AUTONOMY OFF when it is true" ;; *) no "off did not confirm the real disarm" ;; esac
 [ -e "$LCA/arm.$APANE" ] && no "marker survived off" || ok "marker removed by off"
 
+# With KIJITO_AUTOCATCHUP=1 in the environment (claude-armed.sh sets it for its claude), `off` disarms the
+# pane with a per-pane disarm marker that lc_is_armed honours over the env (tests/disarm_launcher_pane_test.sh
+# covers it end to end). It must still REFUSE where it cannot deliver that: a pane that is not live.
 ( env -u KIJITO_AUTOCATCHUP KIJITO_LC_DIR="$LCA" TMUX_PANE="$APANE" bash "$ARM" on >/dev/null 2>&1 )
 out=$( KIJITO_AUTOCATCHUP=1 KIJITO_LC_DIR="$LCA" TMUX_PANE="$APANE" bash "$ARM" off 2>&1 ); r=$?
-chk "off REFUSES (3) while KIJITO_AUTOCATCHUP=1 still arms the machine" 3 $r
-case "$out" in *STOP*) ok "the refusal names the kill switch, the one brake that works" ;; *) no "refusal did not name STOP" ;; esac
-[ -e "$LCA/arm.$APANE" ] && no "marker survived the refusing off" || ok "off still removes the marker before refusing"
-# and the refusal must be TRUE — the pane really is still armed after it
+chk "off DISARMS a live pane even while KIJITO_AUTOCATCHUP=1 is set" 0 $r
+[ -e "$LCA/arm.$APANE" ] && no "marker survived off" || ok "off removes the marker"
 out=$( KIJITO_AUTOCATCHUP=1 KIJITO_LC_DIR="$LCA" TMUX_PANE="$APANE" bash "$ARM" status 2>&1 )
-case "$out" in *"armed (autonomous)"*) ok "still armed after off — the refusal was accurate" ;; *) no "status disagrees with the refusal" ;; esac
-case "$out" in *marker=*env=*) ok "status prints BOTH arming inputs" ;; *) no "status hides one of the two inputs" ;; esac
+case "$out" in *"armed (autonomous)"*) no "still armed after off — the disarm did not take" ;; *) ok "not armed after off, env notwithstanding" ;; esac
+case "$out" in *marker=*env=*disarm=*) ok "status prints every arming input" ;; *) no "status hides one of the arming inputs" ;; esac
+( TMUX="$TM" TMUX_PANE="$APANE" KIJITO_LC_DIR="$LCA" KIJITO_AUTOCATCHUP=1 bash "$SC" >/dev/null 2>&1 ); chk "self-clear refuses the disarmed pane (not armed)" 3 $?
+out=$( KIJITO_AUTOCATCHUP=1 KIJITO_LC_DIR="$LCA" TMUX_PANE="%99999" bash "$ARM" off 2>&1 ); r=$?
+chk "off REFUSES (3) where it cannot write the disarm marker while KIJITO_AUTOCATCHUP=1 arms" 3 $r
+case "$out" in *STOP*) ok "the refusal names the kill switch" ;; *) no "refusal did not name STOP" ;; esac
 rm -rf "$LCA"
 
 echo "== audit log =="

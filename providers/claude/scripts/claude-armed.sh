@@ -11,7 +11,28 @@ _kjt_lib="${KIJITO_LC_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lifecyc
 [ -f "$_kjt_lib" ] || _kjt_lib="$HOME/.claude/lifecycle-lib.sh"
 . "$_kjt_lib" 2>/dev/null
 # The pane is tmux's or (native Windows) wtmux's — lc_self_pane in lifecycle-lib.sh answers for both.
-_pane=""; command -v lc_self_pane >/dev/null 2>&1 && _pane=$(lc_self_pane 2>/dev/null)
+_pane=""
+if command -v lc_self_pane >/dev/null 2>&1; then _pane=$(lc_self_pane 2>/dev/null)
+elif [ -n "${TMUX_PANE:-}" ]; then _pane=$TMUX_PANE          # lib missing: still answer "in a pane?"
+fi
+# ── OUTSIDE tmux THERE IS NOTHING TO ARM, SO DO NOT START ───────────────────────────────────────
+# Arming, the self-clear loop and the post-/clear resume all work per multiplexer pane. Launched from a
+# plain terminal this script used to start claude UNARMED without a word, and the warning cannot be
+# shown instead: claude's full-screen interface takes the terminal the moment it starts, so a line
+# printed just before it is not seen. So it refuses and names the one step that fixes it.
+# KIJITO_ARMED_OUTSIDE_TMUX=1 launches anyway (unarmed: the token file and the minted session id below
+# still apply), for someone who wants exactly that.
+if [ -z "$_pane" ] && [ "${KIJITO_ARMED_OUTSIDE_TMUX:-0}" != "1" ]; then
+  cat >&2 <<'EOF'
+claude-armed: claude was NOT started. This terminal is not inside tmux, and an armed session needs a
+tmux pane: arming, the self-clear loop and the resume after /clear all work per pane.
+Start tmux first, then run this again inside it:
+    tmux new -s kijito
+    ~/.claude/claude-armed.sh
+For a session you drive yourself, run plain `claude` instead.
+EOF
+  exit 4
+fi
 marker="${KIJITO_LC_DIR:-$HOME/.claude/.lifecycle}/arm.${_pane:-nopane}"
 mkdir -p "$(dirname "$marker")" 2>/dev/null
 # ⛔ NOT `touch`. A zero-byte marker cannot prove it belongs to THIS session, and tmux pane ids
@@ -20,6 +41,11 @@ mkdir -p "$(dirname "$marker")" 2>/dev/null
 # session fingerprint into the file and lc_marker_armed re-validates it on every read.
 if command -v lc_marker_write >/dev/null 2>&1 && [ -n "$_pane" ]; then
   lc_marker_write "$_pane" || echo "claude-armed: could not stamp an arm marker for $_pane (not a live tmux/wtmux pane?) — relying on KIJITO_AUTOCATCHUP" >&2
+fi
+# A new armed launch is a fresh start: an earlier `arm-session.sh off` (disarm marker) or `done` in this
+# pane belonged to the session that ran it, not to this one.
+if [ -n "$_pane" ] && command -v lc_disarm_clear >/dev/null 2>&1; then
+  lc_disarm_clear "$_pane"; lc_done_clear "$_pane"
 fi
 # ── THE BACKUP HEARTBEAT STARTS WITH THE SESSION ────────────────────────────────────────────────
 # As a separate, manual step (wiring/README.md) most armed panes would run without one — and the
@@ -128,4 +154,6 @@ if [ -z "$kjt_sid" ]; then
   fi
 fi
 [ -n "$kjt_sid" ] && export CLAUDE_CODE_SESSION_ID="$kjt_sid"   # the URL's ${CLAUDE_CODE_SESSION_ID}
-KIJITO_AUTOCATCHUP=1 claude "${rc_args[@]+"${rc_args[@]}"}" "$@"
+# KIJITO_ARMED_BY names this launcher to the session, so `arm-session.sh off` can say where its
+# KIJITO_AUTOCATCHUP=1 came from.
+KIJITO_AUTOCATCHUP=1 KIJITO_ARMED_BY=claude-armed.sh claude "${rc_args[@]+"${rc_args[@]}"}" "$@"

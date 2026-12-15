@@ -15,7 +15,8 @@ Persistent memory for your AI across chats, Cowork and Claude Code. With this pl
 
 1. Install Kijito from the plugin directory in Claude.
 2. Connect the Kijito connector on the plugin's Connectors tab and sign in with your Kijito account. If Claude later says Kijito needs you to sign in again, use the Reconnect card in the chat or the Connectors tab.
-3. Start a conversation. Claude catches up on its own. You can also ask it to "catch up from Kijito", to "save this to memory", or to "QA gate this".
+3. Start a conversation and ask Claude to "set up Kijito". It catches up on its own from then on. You can also ask it to "catch up from Kijito", to "save this to memory", or to "QA gate this".
+4. To see it work, start a new conversation later and ask Claude what you told it to remember.
 
 ## What the connector's tools can change
 

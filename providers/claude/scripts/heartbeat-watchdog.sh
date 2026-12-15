@@ -18,6 +18,8 @@
 #   * IDLE = the pane's visible output byte-identical for QUIET_CHECKS consecutive polls (default
 #     4 x 300s = 20 min). A working session repaints constantly — spinner, tool output, streaming
 #     text — so 20 minutes unchanged is a strong signal, deliberately far above any normal gap.
+#   * DONE PANES ARE LEFT ALONE. `arm-session.sh done` (the agent runs it when no work is left) stops the
+#     idle nudge until `arm-session.sh resume` or a re-arm; the deaf-inbox nudge below still fires.
 #   * ONE NUDGE PER QUIET WINDOW — not one per episode, and the distinction is deliberate. After a
 #     nudge the counter resets and the baseline is retaken, so a pane that STAYS idle is nudged
 #     again one full window later (20 min at defaults), not on every poll. That is the right
@@ -107,7 +109,7 @@ _stream_check() {
 }
 
 lc_log HEARTBEAT_START "pane=$PANE poll=${POLL}s quiet=$QUIET_CHECKS"
-last=""; unchanged=0
+last=""; unchanged=0; was_done=0
 
 while true; do
   sleep "$POLL"
@@ -121,6 +123,18 @@ while true; do
   lc_is_armed "$PANE" || { lc_log HEARTBEAT_SKIP "pane $PANE not armed"; unchanged=0; continue; }
 
   _stream_check
+
+  # ── DONE: `arm-session.sh done` says the pane's work is finished. Without this an armed pane whose work
+  # is complete is nudged once per quiet window (about every 20 minutes) forever, each nudge costing a
+  # turn that ends in "nothing to do". A finished pane gets no IDLE nudge until `arm-session.sh resume`
+  # (or a re-arm) lifts the marker. The DEAF-INBOX nudge still fires: a finished pane must still hear mail.
+  is_done=0; lc_pane_done "$PANE" && is_done=1
+  if [ "$is_done" = 1 ] && [ "$st_alerted" != 1 ]; then
+    [ "$was_done" = 1 ] || lc_log HEARTBEAT_SKIP "target_pane=$PANE work marked done (arm-session.sh done); no idle nudges until arm-session.sh resume"
+    was_done=1; unchanged=0; last=""
+    continue
+  fi
+  if [ "$was_done" = 1 ] && [ "$is_done" = 0 ]; then lc_log HEARTBEAT_RESUME "target_pane=$PANE done marker gone; idle nudges back on"; was_done=0; fi
 
   cur="$(_pane_hash "$PANE")"
   [ -n "$cur" ] || { unchanged=0; continue; }
@@ -185,9 +199,9 @@ while true; do
   # distinct name avoids it without touching the shared lc_log prefix, whose
   # blast radius is every log line we emit.
   lc_log HEARTBEAT_NUDGE "target_pane=$PANE nonce=$_nonce idle ~$((unchanged*POLL))s"
-  prompt="Backup heartbeat [wake-nonce: $_nonce]: this pane has been idle. Make sure your wake-capable inbox consumer is armed (a usage-limit outage ends it silently). Re-read your current-state pointer by ID (never by recall) and CONTINUE the active work autonomously to its DONE-WHEN. If your measured context is at or past the self-clear target, run the kijito-qa-memory skill and then self-clear. If there is genuinely no active work left, say so and stop."
+  prompt="Backup heartbeat [wake-nonce: $_nonce]: this pane has been idle. Make sure your wake-capable inbox consumer is armed (a usage-limit outage ends it silently). Re-read your current-state pointer by ID (never by recall) and CONTINUE the active work autonomously to its DONE-WHEN. If your measured context (~/.claude/myctx.sh) is at or past the self-clear target of about 60% of your window, run the kijito-qa-memory skill and then self-clear. If there is genuinely no active work left, run ~/.claude/arm-session.sh done (this heartbeat then stops nudging this pane), say so and stop."
   if [ "$st_alerted" = 1 ]; then
-    prompt="Backup heartbeat [wake-nonce: $_nonce]: YOUR INBOX IS DEAF - the event stream $st_path has unread wake events and NO consumer is reading it. FIRST re-arm your wake-capable inbox consumer on that file (a usage-limit outage ends it silently), then read your inbox. Then re-read your current-state pointer by ID (never by recall) and CONTINUE the active work to its DONE-WHEN. If your measured context is at or past the self-clear target, run the kijito-qa-memory skill and then self-clear."
+    prompt="Backup heartbeat [wake-nonce: $_nonce]: YOUR INBOX IS DEAF - the event stream $st_path has unread wake events and NO consumer is reading it. FIRST re-arm your wake-capable inbox consumer on that file (a usage-limit outage ends it silently), then read your inbox. Then re-read your current-state pointer by ID (never by recall) and CONTINUE the active work to its DONE-WHEN. If your measured context (~/.claude/myctx.sh) is at or past the self-clear target of about 60% of your window, run the kijito-qa-memory skill and then self-clear. If the mail brings new work and you had run arm-session.sh done, run ~/.claude/arm-session.sh resume."
   fi
 
   # Same paste-buffer discipline as session-autosend: a gap before the Enter, then verify, because

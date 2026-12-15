@@ -10,7 +10,8 @@
 #
 # THE BUDGET. The common case — a producer is up for this persona and nothing is armed yet, so the hook
 # tells the agent how to arm — must stay at or under COMMON_BUDGET characters. Every other branch (already
-# watched, old tails, producer down, no stream for this persona, no persona marker) must stay at or under
+# watched, old tails, producer down, no stream for this persona, no persona marker, a marker whose stream
+# the hook cannot name) must stay at or under
 # OTHER_BUDGET, well below the 2,600-3,100 those branches reached in 0.2.23 (measured the same way).
 #
 # WHAT MUST SURVIVE THE TRIM (checked in the common case):
@@ -185,6 +186,7 @@ already watched, old tails, after /clear|YOUR OWN pre-reset|xdg|yes|yes|clear|FA
 producer down|producer: DOWN|xdg|no|yes|startup|FAKE_PRODUCER=0 FAKE_ARMED=0
 no stream for this persona|NOT for '$P'|xdg|no|yes|startup|FAKE_PRODUCER=1 FAKE_PRODUCER_PERSONA=someone-else FAKE_ARMED=0
 no persona marker|No .kijito_persona marker|xdg|no|no|startup|FAKE_PRODUCER=0 FAKE_ARMED=0
+marker, no stream the hook can name|This folder's persona is|xdg|no|yes|startup|FAKE_PRODUCER=0 FAKE_ARMED=0 KIJITOMON_BIN=/usr/bin/false
 EOF
   return $bad
 }
