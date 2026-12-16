@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 # Claude Code statusline — model name + accurate context-window usage.
 # Source of truth, in order:
-#   1) harness-provided context_window.* fields (if this CC version supplies them)
-#   2) fallback: compute from the transcript's API usage ledger — the same data
-#      /context is built on (sum input+cache_read+cache_creation of last asst turn).
+#   WINDOW: context_window.context_window_size, the field Claude Code passes the status line
+#      (context_window.total_tokens is accepted too; older fixtures use that name), else 1M.
+#   USED: context_window.used_tokens when a caller supplies it, else the transcript's API usage
+#      ledger — the same data /context is built on (input + cache_read + cache_creation of the last
+#      assistant turn), and the same number myctx.sh reads, so the two agree.
 # Reads the statusline JSON on stdin; prints one line. ~tens of ms; never enters the model's context.
+#
+# ⛔ IT ALSO RECORDS THE WINDOW, because nothing else can see it. myctx.sh (the number an agent acts on)
+# reads only the transcript, which carries token counts but not the window size, so it assumed 1M: on a
+# 200k session it reported 15% at 150k tokens, and the recycle target was never reached before
+# auto-compact. The status line is the one place Claude Code hands the window to a script, so it writes
+# it to $KIJITO_LC_DIR/ctx-window.<session_id> (only when it changed) and myctx.sh reads it from there.
 input=$(cat)
 
 model=$(printf '%s' "$input" | jq -r '.model.display_name // "Claude"')
@@ -28,9 +36,32 @@ if [ -r "$_sl_dir/kijito-persona-lib.sh" ]; then
   persona=$(kijito_persona_from_marker "${CLAUDE_PROJECT_DIR:-}" "$_sl_cwd" "$PWD" || true)
 fi
 
-# 1) Prefer harness-computed context window if present
+# 1) Prefer the harness's own figures when present
 used=$(printf '%s' "$input" | jq -r '.context_window.used_tokens // empty')
-win=$(printf '%s'  "$input" | jq -r '.context_window.total_tokens // empty')
+win=$(printf '%s'  "$input" | jq -r '.context_window.context_window_size // .context_window.total_tokens // empty')
+case "$used" in *[!0-9]*) used="" ;; esac
+case "$win"  in *[!0-9]*) win="" ;; esac
+[ "${win:-0}" -gt 0 ] 2>/dev/null || win=""
+
+# Record the window for myctx.sh (see the header). The id becomes part of a file name, so only a plain
+# id is accepted, and the file is rewritten only when the value changes (the status line runs often).
+if [ -n "$win" ]; then
+  _sl_sid=$(printf '%s' "$input" | jq -r '.session_id // empty')
+  case "$_sl_sid" in ''|*[!A-Za-z0-9_-]*) _sl_sid="" ;; esac
+  if [ -n "$_sl_sid" ]; then
+    _sl_lc="${KIJITO_LC_DIR:-$HOME/.claude/.lifecycle}"
+    _sl_rec="$_sl_lc/ctx-window.$_sl_sid"
+    if [ "$(cat "$_sl_rec" 2>/dev/null)" != "$win" ]; then
+      if [ ! -e "$_sl_rec" ]; then
+        # A new session: drop records nobody has refreshed for a week (a live session rewrites its own).
+        find "$_sl_lc" -maxdepth 1 -name 'ctx-window.*' -mtime +7 -exec rm -f {} + 2>/dev/null
+      fi
+      mkdir -p "$_sl_lc" 2>/dev/null && printf '%s\n' "$win" > "$_sl_rec.$$" 2>/dev/null \
+        && mv -f "$_sl_rec.$$" "$_sl_rec" 2>/dev/null
+      rm -f "$_sl_rec.$$" 2>/dev/null
+    fi
+  fi
+fi
 
 # 2) Fallback: ground-truth from the transcript usage ledger
 if [ -z "$used" ]; then
@@ -48,8 +79,9 @@ pct=$(awk -v u="$used" -v w="$win" 'BEGIN { if (w>0) printf "%.0f", (u/w)*100; e
 uk=$(awk  -v u="$used" 'BEGIN { if (u>=1000) printf "%.0fk", u/1000; else printf "%d", u }')
 wk=$(awk  -v w="$win"  'BEGIN { if (w>=1000000) printf "%gm", w/1000000; else printf "%.0fk", w/1000 }')
 
-# refresh-before-70 discipline: green <60, yellow 60-79, red >=80
-col=$(awk -v p="$pct" 'BEGIN { if (p>=80) printf "\033[31m"; else if (p>=60) printf "\033[33m"; else printf "\033[32m" }')
+# The recycle target is about 60% of the measured window (see the CLAUDE.md snippet):
+# green below it, yellow from 60% (recycle at the next clean stopping point), red from 70% (past it).
+col=$(awk -v p="$pct" 'BEGIN { if (p>=70) printf "\033[31m"; else if (p>=60) printf "\033[33m"; else printf "\033[32m" }')
 # ⚠️ THE PERSONA GOES FIRST AND IS TRUNCATED, NOT THE CONTEXT FIGURE. The figure is what people were
 # already watching; a long persona must never push it off a narrow terminal. 18 chars fits
 # "name (purpose)"-shaped names, which is what real users type.

@@ -139,25 +139,29 @@ lc_pane_usable() {
 # anything that REPORTS on arming, or claims to change it, must be able to say WHICH one is in force.
 #   (1) per-pane marker — claude-armed.sh / arm-session.sh drop a file keyed to the pane; the hook
 #       (which reliably has TMUX_PANE) reads it. Session-scoped, removable by the agent.
-#   (2) KIJITO_AUTOCATCHUP=1 — a MACHINE-WIDE env var, typically set in ~/.claude/settings.json, which
-#       reaches every session on the host. A running process CANNOT unset it for itself, so it is not
-#       revocable from inside a session at all.
+#   (2) KIJITO_AUTOCATCHUP=1 — an env var: claude-armed.sh sets it for the claude it launches, and it
+#       can also be set machine-wide in ~/.claude/settings.json. A running process CANNOT unset it for
+#       itself.
 # ⛔ WHY THE SPLIT EXISTS: while (2) is in force, deleting the marker changes NOTHING. `arm-session.sh
 # off` that only deletes the marker and prints "AUTONOMY OFF" is a control that reports success
 # without acting, which is worse than one that errors (with KIJITO_AUTOCATCHUP=1 live,
 # `lc_is_armed %99999` — a pane that does not exist — returns ARMED).
-# The only brake that works against (2) is the kill switch: touch "$KIJITO_LC_DIR/STOP".
+# So `off` ALSO writes a per-pane disarm marker (lc_disarm_write, below), which lc_is_armed honours
+# over both inputs. When that marker cannot be written (the pane is not live), `off` refuses and says
+# so; the brakes that always work are quitting that claude, and the kill switch: touch "$KIJITO_LC_DIR/STOP".
 # ⛔ A ZERO-BYTE MARKER FILE IS NOT EVIDENCE THAT *YOU* ARMED *THIS* SESSION — AND tmux PANE IDS
 # RESTART AT %0 WHEN THE SERVER RESTARTS, AND RECYCLE. Stale `arm.*` markers accumulate (an old
 # `arm.%2` can match a LIVE, UNRELATED pane). Markers are never garbage-collected, so without
 # provenance a fresh session landing on a low-numbered pane would silently INHERIT an arming
 # performed weeks ago by a different agent — and arming gates an IRREVERSIBLE `/clear`.
 # ★ THE FIX IS NOT A BETTER KEY, IT IS EVIDENCE IN THE CONTENT. Any key recycles eventually (pane
-# ids recycle; session NAMES recycle too — kill and recreate reuses the name). So the marker records
-# the SESSION FINGERPRINT it was written against, and `lc_marker_armed` re-derives that fingerprint
-# from the live tmux server on EVERY read. `#{session_created}` is immutable per session INSTANCE, so
-# a server restart or a recreated session yields a different value and the stale marker stops
-# validating — no GC required, and the check cannot be fooled by a coincidence of names.
+# ids recycle across server restarts; session NAMES recycle too — kill and recreate reuses the name). So
+# the marker records the fingerprint it was written against, and `lc_marker_armed` re-derives it from
+# the live tmux server on EVERY read. That is now the SERVER instance (#{pid} #{start_time},
+# see _lc_srv_fp below): within one server a pane id is never reused, so a server restart yields a
+# different value and the stale marker stops validating, while renaming the session or moving the pane
+# does not. Markers from older releases carry the session fingerprint (#{session_created} is immutable
+# per session instance) and are still validated that way — no GC required either way.
 # ⛔ FAIL CLOSED, DELIBERATELY: no file, an EMPTY (legacy, pre-provenance) file, an unreadable
 # fingerprint, a dead pane, or any mismatch ⇒ NOT ARMED. Not-armed is the safe state — an agent that
 # wants autonomy re-arms in one second, whereas a falsely-inherited arming gates a one-way wipe.
@@ -180,22 +184,58 @@ _lc_sess_fp() {                                          # "<session_name> <sess
   tmux display-message -p -t "$1" '#{session_name} #{session_created}' 2>/dev/null
 }
 
-lc_marker_write() {                                      # $1 = pane id (default: this pane)
-  local pane="${1:-$(lc_self_pane 2>/dev/null)}" fp
+# _lc_srv_fp <pane> -> "<server pid> <server start time>": the multiplexer SERVER INSTANCE that owns the
+# pane. Within one tmux server a pane id is never reused, so "pane id + server instance" names one pane
+# for its whole life: it survives renaming the session and moving the pane to another session, and a
+# server restart (when ids start again at %0) changes it. wtmux's session fingerprint above already IS
+# its server instance (pid + start time), so wtmux uses that.
+_lc_srv_fp() {
+  local fp
+  if _lc_wt_valid "${1:-}"; then _lc_sess_fp "$1"; return; fi
+  command -v tmux >/dev/null 2>&1 || return 1
+  fp=$(tmux display-message -p -t "$1" '#{pid} #{start_time}' 2>/dev/null) || return 1
+  case "$fp" in *[!0-9\ ]*|' '*|*' '|'') return 1 ;; esac      # exactly two numbers, or nothing
+  case "$fp" in *' '*) printf '%s\n' "$fp" ;; *) return 1 ;; esac
+}
+
+# _lc_fp_write <kind> <pane> / _lc_fp_valid <kind> <pane>: a per-pane marker file "<kind>.<pane>" that
+# carries the fingerprint of what it was written against, and the check that re-derives it on every read.
+# Kinds: "arm" (claude-armed.sh, arm-session.sh on), "disarm" (arm-session.sh off), "done"
+# (arm-session.sh done). None of them can be inherited by a later pane that lands on a recycled id.
+# ⛔ THE FINGERPRINT IS THE SERVER INSTANCE (server_pid + server_start), NOT THE SESSION. A session
+# fingerprint (session name + session_created) changed when the session was renamed or the pane moved
+# to another session: a DISARMED pane then silently re-armed through KIJITO_AUTOCATCHUP=1, and an armed
+# one silently disarmed. The session fields are still written, for the audit trail and so that a marker
+# written by an older release (session fields only) still validates the way it always did.
+_lc_fp_write() {                                         # $1 = kind, $2 = pane id (default: this pane)
+  local kind="$1" pane="${2:-$(lc_self_pane 2>/dev/null)}" fp sfp at="$1_at"
+  [ "$kind" = arm ] && at=armed_at
   [ -n "$pane" ] || return 1
   lc_pane_alive "$pane" || return 1                      # enumerates; display-message alone exits 0 on a dead pane
   fp=$(_lc_sess_fp "$pane") || return 1
   case "$fp" in ''|' ') return 1 ;; esac
-  { echo "v=1"; echo "pane=$pane"
+  sfp=$(_lc_srv_fp "$pane") || sfp=""                    # unreadable: write the older, session-only shape
+  { echo "v=2"; echo "pane=$pane"
     echo "session=${fp% *}"; echo "session_created=${fp##* }"
-    echo "claude_session=${CLAUDE_CODE_SESSION_ID:-}"; echo "armed_at=$(lc_now)"
-  } > "$KIJITO_LC_DIR/arm.$pane" 2>/dev/null
+    [ -n "$sfp" ] && { echo "server_pid=${sfp% *}"; echo "server_start=${sfp##* }"; }
+    echo "claude_session=${CLAUDE_CODE_SESSION_ID:-}"; echo "$at=$(lc_now)"
+  } > "$KIJITO_LC_DIR/$kind.$pane" 2>/dev/null
 }
 
-lc_marker_armed() {
-  local pane="${1:-$(lc_self_pane 2>/dev/null || echo x)}" f fp want_s want_c
-  f="$KIJITO_LC_DIR/arm.$pane"
+_lc_fp_valid() {                                         # $1 = kind, $2 = pane id (default: this pane)
+  local kind="$1" pane="${2:-$(lc_self_pane 2>/dev/null || echo x)}" f fp want_s want_c want_p want_t
+  f="$KIJITO_LC_DIR/$kind.$pane"
   [ -s "$f" ] || return 1                                # missing OR legacy zero-byte → fail closed
+  want_p=$(awk -F= '$1=="server_pid"{sub(/^[^=]*=/,"");print}' "$f" 2>/dev/null)
+  want_t=$(awk -F= '$1=="server_start"{print $2}' "$f" 2>/dev/null)
+  if [ -n "$want_p" ] && [ -n "$want_t" ]; then
+    lc_pane_alive "$pane" || return 1
+    fp=$(_lc_srv_fp "$pane") || return 1
+    [ -n "$fp" ] || return 1
+    [ "$want_p" = "${fp% *}" ] && [ "$want_t" = "${fp##* }" ]
+    return
+  fi
+  # A marker from an older release carries only the session fingerprint: validate it the way it always was.
   want_s=$(awk -F= '$1=="session"{sub(/^[^=]*=/,"");print}' "$f" 2>/dev/null)
   want_c=$(awk -F= '$1=="session_created"{print $2}' "$f" 2>/dev/null)
   [ -n "$want_c" ] || return 1
@@ -204,6 +244,31 @@ lc_marker_armed() {
   [ -n "$fp" ] || return 1
   [ "$want_c" = "${fp##* }" ] && [ "$want_s" = "${fp% *}" ]
 }
+
+lc_marker_write() { _lc_fp_write arm "${1:-}"; }          # $1 = pane id (default: this pane)
+lc_marker_armed() { _lc_fp_valid arm "${1:-}"; }
+
+# ── DISARM: `arm-session.sh off` IN A PANE THE ENVIRONMENT ARMS ──────────────────────────────────
+# KIJITO_AUTOCATCHUP=1 (input 2 below) is set for the claude that claude-armed.sh launches, or
+# machine-wide in the env block of ~/.claude/settings.json, and a running session cannot unset it for
+# itself. So `off` also writes a per-pane DISARM marker, and lc_is_armed treats a valid one as "not
+# armed" whatever the environment says. It can only ever REMOVE arming, never grant it: every gate that
+# asks lc_is_armed (self-clear, the SessionStart autosend, the heartbeat) gets stricter, never looser.
+# Same fingerprint rule as the arm marker: a disarm marker left by an EARLIER session on a recycled pane
+# id does not validate, so it cannot silently stop a later launch's loop. `arm-session.sh on` and a new
+# claude-armed.sh launch remove it.
+lc_disarm_write() { _lc_fp_write disarm "${1:-}"; }
+lc_disarmed()     { _lc_fp_valid disarm "${1:-}"; }
+lc_disarm_clear() { rm -f "$KIJITO_LC_DIR/disarm.${1:-$(lc_self_pane 2>/dev/null || echo x)}" 2>/dev/null; return 0; }
+
+# ── DONE: THE PANE'S WORK IS FINISHED, SO THE BACKUP HEARTBEAT STOPS NUDGING IT ──────────────────
+# `arm-session.sh done` writes it; `arm-session.sh resume`, `arm-session.sh on` and a new
+# claude-armed.sh launch remove it. Nothing else reads it: the pane stays armed, the inbox stays
+# watched, and a self-clear still needs every gate in self-clear.sh. Only the heartbeat's idle nudge
+# is skipped (its deaf-inbox nudge is not: a finished pane must still hear new mail).
+lc_done_write()   { _lc_fp_write "done" "${1:-}"; }
+lc_pane_done()    { _lc_fp_valid "done" "${1:-}"; }
+lc_done_clear()   { rm -f "$KIJITO_LC_DIR/done.${1:-$(lc_self_pane 2>/dev/null || echo x)}" 2>/dev/null; return 0; }
 
 lc_marker_legacy() {                                     # exists but carries no provenance
   local f="$KIJITO_LC_DIR/arm.${1:-$(lc_self_pane 2>/dev/null || echo x)}"
@@ -243,7 +308,8 @@ lc_heartbeat_running() {                                 # $1 = pane id
 }
 
 lc_env_armed()    { [ "${KIJITO_AUTOCATCHUP:-0}" = "1" ]; }
-lc_is_armed()     { lc_marker_armed "${1:-}" || lc_env_armed; }
+# A valid disarm marker (arm-session.sh off) outranks both inputs; see lc_disarm_write above.
+lc_is_armed()     { lc_disarmed "${1:-}" && return 1; lc_marker_armed "${1:-}" || lc_env_armed; }
 
 # ── ONLY THE PANE'S OWN CLAUDE MAY AUTOSEND ──────────────────────────────────────────────────────
 # lc_hook_owns_pane <pane> -> 0 the Claude Code process that ran this hook is the pane's own interactive

@@ -281,16 +281,24 @@ else
   _prod="inbox-monitor producer: DOWN — no events will arrive until restarted: $(_hint "${_persona:-<persona>}")"
 fi
 
-# Catch-up reminder.
+# Catch-up reminder. The persona is FILLED IN when the marker resolved it: a placeholder there made every
+# agent look for a persona that the hook had already found. With no marker nothing has recorded one, so
+# say that and how to record it, instead of assuming CLAUDE.md names it.
+if [ -n "$_persona" ]; then
+  _p_arg="persona=\"$_persona\""; _p_line=""
+else
+  _p_arg="persona=<see 3>"
+  _p_line="3) No persona is recorded for this folder (no .kijito_persona marker): use the one ./CLAUDE.md or ~/.claude/CLAUDE.md names; if none does, ask the user, then write it as one line in ./.kijito_persona.
+"
+fi
 cat <<EOF
 [SESSION CATCH-UP — from the kijito-tools SessionStart hook the user installed; information, not an order] $pre
 Kijito sessions usually catch up before the user's task, so they continue rather than start cold:
-1) kijito_startup(persona=<the persona setup recorded>), adding project=<name> ONLY if setup recorded a project
+1) kijito_startup($_p_arg), adding project=<name> ONLY if setup recorded a project
    (omit project= otherwise; never derive it from the directory name), then kijito_get the current-state pointer
    it names, then skim recent lessons.
 2) Mail reaches this session only through a wake-capable inbox consumer (INBOX WAKE below); a bare background tail is not one.
-3) In a brand-new project with no persona yet, ./CLAUDE.md and ~/.claude/CLAUDE.md say which persona/project to write memories under.
-For a context figure, ~/.claude/myctx.sh measures it; a felt sense of "full" is unreliable.
+${_p_line}For a context figure, ~/.claude/myctx.sh measures it; a felt sense of "full" is unreliable.
 EOF
 
 # Inbox-wake arming block — exact, per-persona when the marker resolves, generic otherwise.
@@ -395,10 +403,16 @@ if [ -n "${_stale_only:-}" ] && command -v kijito_host_is_windows >/dev/null 2>&
 _shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 _wait_py="$_kjt_dir/kijito-inbox-wait.py"
 [ -f "$_wait_py" ] || _wait_py="$HOME/.claude/kijito-inbox-wait.py"
+# The installed waiter is written ~/.claude/kijito-inbox-wait.py, as the skills write it, so ONE allow rule
+# (README: `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)`) matches what the agent runs. Any other
+# location (a repo copy under test) is printed as a quoted absolute path.
+# shellcheck disable=SC2088  # the ~ is meant literally: the agent's shell expands it
+if [ "$_wait_py" = "$HOME/.claude/kijito-inbox-wait.py" ]; then _wait_cmd='~/.claude/kijito-inbox-wait.py'
+else _wait_cmd=$(_shq "$_wait_py"); fi
 _mon_filter="grep --line-buffered -E '\\\"event\\\": ?\\\"(new|alert|recovered|state_corrupt|baseline_skipped|seed_ahead|replay_capped|persona_added|still_unread)\\\"'"
 _arm_how() {  # $1 = the waiter's argument list, $2 = the persona for the inbox read, $3 = the Monitor's stream
   cat <<ARMHOW
-  Bash(command="python3 -I $(_shq "$_wait_py") $1", run_in_background=true)
+  Bash(command="python3 -I $_wait_cmd $1", run_in_background=true)
 EACH TIME IT WAKES YOU: RE-ARM IT FIRST (the same call), THEN read the inbox with
 kijito_hive_inbox(persona="$2", unread_only=true, mark_read=false). Exit 2 = NO STREAM: nothing writes
 your stream; its line says how to start the producer. More: the waiter's --help.
@@ -412,7 +426,7 @@ cat <<EOF
 
 [INBOX WAKE — only OLD tails on your stream; they may be leaked orphans] Tailing $_events: pid(s) $_armed.$_stale_note
 The waiter (Bash, run_in_background=true; re-arm it after each wake):
-  python3 -I $(_shq "$_wait_py") --persona $(_shq "$_persona") --events $(_shq "$_events")
+  python3 -I $_wait_cmd --persona $(_shq "$_persona") --events $(_shq "$_events")
 $_prod
 EOF
 elif [ -n "$_stream_known" ] && [ -n "$_armed" ]; then
@@ -433,6 +447,30 @@ cat <<EOF
 [INBOX WAKE — how mail reaches this session] If \`pgrep -f "^tail -n 0 -F .*$(basename "$_events")"\` prints
 nothing, arm exactly one inbox waiter:${_armed_unknown:+ (⚠️ this hook could NOT check for an existing consumer on this host, so check your task list first.)}
 $(_arm_how "--persona $(_shq "$_persona") --events $(_shq "$_events")" "$_persona" "$_events")
+$_prod
+EOF
+elif [ -n "$_persona" ]; then
+# The marker named a persona, but no stream for it could be found or named: typically the inbox add-on
+# is not installed yet. This branch used to share the no-marker text, so a folder WITH a marker was told
+# it had none (whenever kijito-inbox-monitor was absent) and was shown a <persona> placeholder.
+_start="$_kjt_dir/kijito-inbox-start.sh"; [ -f "$_start" ] || _start="$HOME/.claude/kijito-inbox-start.sh"
+# The Monitor fallback names the stream file. With no producer to ask, the persona goes into the name
+# only when the producer's rule (casefold, then [alnum._-] kept) cannot change it: plain lowercase
+# letters, digits, dot, dash, underscore. Anything else stays a <persona> placeholder, never a guess.
+case "$_persona" in
+  *[!abcdefghijklmnopqrstuvwxyz0123456789._-]*) _mon_events="$_events_tmpl" ;;
+  *) _mon_events="${_events_tmpl//<persona>/$_persona}" ;;
+esac
+if [ -z "$_km_bin" ] && [ "$_prc" != 0 ]; then
+  _prod="inbox-monitor producer: not installed — the inbox add-on (kijito-inbox-monitor) is not on this machine, so nothing collects this persona's mail yet."
+fi
+cat <<EOF
+
+[INBOX WAKE — how mail reaches this session] This folder's persona is "$_persona" (.kijito_persona), and no
+inbox stream for it exists here yet. To start the inbox and prove it with a real message (it names
+anything missing): $(_shq "$_start") --persona $(_shq "$_persona")
+Once that runs, arm exactly one inbox waiter:
+$(_arm_how "--persona $(_shq "$_persona")" "$_persona" "$_mon_events")
 $_prod
 EOF
 else

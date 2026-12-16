@@ -18,6 +18,8 @@
 #   * IDLE = the pane's visible output byte-identical for QUIET_CHECKS consecutive polls (default
 #     4 x 300s = 20 min). A working session repaints constantly — spinner, tool output, streaming
 #     text — so 20 minutes unchanged is a strong signal, deliberately far above any normal gap.
+#   * DONE PANES ARE LEFT ALONE. `arm-session.sh done` (the agent runs it when no work is left) stops the
+#     idle nudge until `arm-session.sh resume` or a re-arm; the deaf-inbox nudge below still fires.
 #   * ONE NUDGE PER QUIET WINDOW — not one per episode, and the distinction is deliberate. After a
 #     nudge the counter resets and the baseline is retaken, so a pane that STAYS idle is nudged
 #     again one full window later (20 min at defaults), not on every poll. That is the right
@@ -107,7 +109,7 @@ _stream_check() {
 }
 
 lc_log HEARTBEAT_START "pane=$PANE poll=${POLL}s quiet=$QUIET_CHECKS"
-last=""; unchanged=0
+last=""; unchanged=0; was_done=0; done_base=""; done_settled=0
 
 while true; do
   sleep "$POLL"
@@ -121,6 +123,38 @@ while true; do
   lc_is_armed "$PANE" || { lc_log HEARTBEAT_SKIP "pane $PANE not armed"; unchanged=0; continue; }
 
   _stream_check
+
+  # ── DONE: `arm-session.sh done` says the pane's work is finished. Without this an armed pane whose work
+  # is complete is nudged once per quiet window (about every 20 minutes) forever, each nudge costing a
+  # turn that ends in "nothing to do". A finished pane gets no IDLE nudge while it stays finished. The
+  # DEAF-INBOX nudge still fires: a finished pane must still hear mail.
+  # ⛔ AND "DONE" MUST NOT OUTLIVE THE QUIET IT DESCRIBES. A done pane that later picks up new work (mail
+  # woke it, a person typed) would otherwise lose this backup for good, and nothing reminds an agent to
+  # run `resume`. So once the pane has SETTLED after `done` (its output unchanged for one poll, which lets
+  # the agent's last reply finish), that output is the baseline; if it changes while the marker is set,
+  # the pane is working again: the marker is lifted and idle counting starts over.
+  is_done=0; lc_pane_done "$PANE" && is_done=1
+  if [ "$is_done" = 1 ] && [ "$st_alerted" != 1 ]; then
+    cur="$(_pane_hash "$PANE")"
+    if [ "$was_done" != 1 ]; then
+      lc_log HEARTBEAT_SKIP "target_pane=$PANE work marked done (arm-session.sh done); no idle nudges until it works again or arm-session.sh resume"
+      was_done=1; done_base="$cur"; done_settled=0
+    elif [ -z "$done_base" ]; then
+      done_base="$cur"; done_settled=0                   # re-baseline after this watchdog's own nudge
+    elif [ "$done_settled" != 1 ]; then
+      if [ -n "$cur" ] && [ "$cur" = "$done_base" ]; then done_settled=1; else done_base="$cur"; fi
+    elif [ -n "$cur" ] && [ "$cur" != "$done_base" ]; then
+      lc_done_clear "$PANE"
+      lc_log HEARTBEAT_RESUME "target_pane=$PANE the done pane is working again (its output changed); done marker lifted, idle nudges back on"
+      was_done=0; done_base=""; done_settled=0; unchanged=0; last="$cur"
+      continue
+    fi
+    unchanged=0; last=""
+    continue
+  fi
+  if [ "$was_done" = 1 ] && [ "$is_done" = 0 ]; then
+    lc_log HEARTBEAT_RESUME "target_pane=$PANE done marker gone; idle nudges back on"; was_done=0; done_base=""; done_settled=0
+  fi
 
   cur="$(_pane_hash "$PANE")"
   [ -n "$cur" ] || { unchanged=0; continue; }
@@ -185,9 +219,9 @@ while true; do
   # distinct name avoids it without touching the shared lc_log prefix, whose
   # blast radius is every log line we emit.
   lc_log HEARTBEAT_NUDGE "target_pane=$PANE nonce=$_nonce idle ~$((unchanged*POLL))s"
-  prompt="Backup heartbeat [wake-nonce: $_nonce]: this pane has been idle. Make sure your wake-capable inbox consumer is armed (a usage-limit outage ends it silently). Re-read your current-state pointer by ID (never by recall) and CONTINUE the active work autonomously to its DONE-WHEN. If your measured context is at or past the self-clear target, run the kijito-qa-memory skill and then self-clear. If there is genuinely no active work left, say so and stop."
+  prompt="Backup heartbeat [wake-nonce: $_nonce]: this pane has been idle. Make sure your wake-capable inbox consumer is armed (a usage-limit outage ends it silently). Re-read your current-state pointer by ID (never by recall) and CONTINUE the active work autonomously to its DONE-WHEN. If your measured context (~/.claude/myctx.sh) is at or past the self-clear target of about 60% of your window, run the kijito-qa-memory skill and then self-clear. If there is genuinely no active work left, run ~/.claude/arm-session.sh done (this heartbeat then stops nudging this pane), say so and stop."
   if [ "$st_alerted" = 1 ]; then
-    prompt="Backup heartbeat [wake-nonce: $_nonce]: YOUR INBOX IS DEAF - the event stream $st_path has unread wake events and NO consumer is reading it. FIRST re-arm your wake-capable inbox consumer on that file (a usage-limit outage ends it silently), then read your inbox. Then re-read your current-state pointer by ID (never by recall) and CONTINUE the active work to its DONE-WHEN. If your measured context is at or past the self-clear target, run the kijito-qa-memory skill and then self-clear."
+    prompt="Backup heartbeat [wake-nonce: $_nonce]: YOUR INBOX IS DEAF - the event stream $st_path has unread wake events and NO consumer is reading it. FIRST re-arm your wake-capable inbox consumer on that file (a usage-limit outage ends it silently), then read your inbox. Then re-read your current-state pointer by ID (never by recall) and CONTINUE the active work to its DONE-WHEN. If your measured context (~/.claude/myctx.sh) is at or past the self-clear target of about 60% of your window, run the kijito-qa-memory skill and then self-clear. If the mail brings new work and you had run arm-session.sh done, run ~/.claude/arm-session.sh resume."
   fi
 
   # Same paste-buffer discipline as session-autosend: a gap before the Enter, then verify, because
@@ -204,4 +238,7 @@ while true; do
 
   unchanged=0
   last="$(_pane_hash "$PANE")"
+  # The nudge just changed the pane itself: a done pane (deaf-inbox nudge) re-settles before its output
+  # can count as new work.
+  done_base=""; done_settled=0
 done

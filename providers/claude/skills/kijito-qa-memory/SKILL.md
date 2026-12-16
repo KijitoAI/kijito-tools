@@ -5,7 +5,7 @@ description: Rigorous Kijito memory curation with enforced creation + cold-boot 
 
 # Kijito QA Memory — curate the graph, then PROVE it works cold
 
-Kijito — your `mcp__kijito__*` tools, backed by the **hosted Kijito service at `api.kijito.ai`** — is the only thing that survives a `/clear` or a new session. "QA memory" is not "fix a few wrong notes" — it is **make the graph match what this session actually learned, then confirm a cold agent can act on it.** Pass your persona/project on every write.
+Kijito — your Kijito tools (`kijito_*`, under whatever prefix your connection gives them: `mcp__kijito__`, `mcp__plugin_kijito_kijito__`, `mcp__claude_ai_Kijito_ai__`), backed by the **hosted Kijito service at `api.kijito.ai`** — is the only thing that survives a `/clear` or a new session. "QA memory" is not "fix a few wrong notes" — it is **make the graph match what this session actually learned, then confirm a cold agent can act on it.** Pass your persona/project on every write.
 
 ## The bias this skill exists to defeat
 

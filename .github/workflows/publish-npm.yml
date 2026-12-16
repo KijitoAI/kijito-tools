@@ -49,4 +49,13 @@ jobs:
       # The vendored monitor must match its recorded upstream release (also enforced by
       # prepublishOnly, so a manual `npm publish` checks it too).
       - run: bash tests/vendored_monitor_test.sh
+      # The package page shows the README packed now. It must be this tag's README, before publishing
+      # (what is packed) and after (what the registry serves).
+      - name: the packed README is the repo README
+        run: |
+          npm pack --silent >/dev/null
+          python3 scripts/check-readme-parity.py --packages kijito-tools-*.tgz
+          rm -f kijito-tools-*.tgz
       - run: npm publish --access public
+      - name: the published README is this tag's README
+        run: python3 scripts/check-readme-parity.py --published "$(node -p 'require("./package.json").version')" --only npm

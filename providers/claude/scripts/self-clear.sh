@@ -54,6 +54,9 @@ cf="$(lc_cycle_file)"; cyc=$(( $(cat "$cf" 2>/dev/null || echo 0) + 1 )); echo "
 
 # Consume the token (one clear per QA pass) and fire as the LAST action
 rm -f "$tok"
+# A pane that recycles is working: whatever `arm-session.sh done` said before belongs to the session
+# being cleared, and the next one must keep the heartbeat as its backup.
+lc_done_clear "$PANE"
 delay="${KIJITO_SELFCLEAR_DELAY:-3.0}"
 
 # RECORD THE CONTEXT LEVEL WE RECYCLED AT. OBSERVABILITY, NOT A GATE.

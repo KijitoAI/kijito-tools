@@ -5,7 +5,9 @@
 # gave could reach the armed pane — so a launcher that passes --remote-control by DEFAULT, with nothing in
 # setup saying so, leaves a new user unaware it is on. So it is opt-IN, and when it is on the launch says so.
 #
-# Runs the REAL launcher with a stand-in `claude` that records the argv it was given.
+# Runs the REAL launcher with a stand-in `claude` that records the argv it was given. Outside tmux the
+# launcher refuses unless KIJITO_ARMED_OUTSIDE_TMUX=1 (tests/armed_outside_tmux_test.sh), which these
+# checks set: Remote Control does not depend on the pane.
 #
 #   bash tests/remote_control_optin_test.sh
 set -u
@@ -22,7 +24,7 @@ echo tester > "$T/proj/.kijito_persona"
 launch() {  # extra env as args; prints the launcher's stderr; the stand-in's argv lands in $T/argv
   : > "$T/argv"
   ( cd "$T/proj" && env -u TMUX -u TMUX_PANE -u WTMUX_PANE -u WTMUX_PID -u KIJITO_REMOTE_CONTROL -u KIJITO_RC_PREFIX \
-      HOME="$T/home" PATH="$T/bin:$PATH" KIJITO_LC_DIR="$T/lc" CLAUDE_PROJECT_DIR="$T/proj" "$@" bash "$ARMED" 2>&1 >/dev/null )
+      HOME="$T/home" PATH="$T/bin:$PATH" KIJITO_LC_DIR="$T/lc" CLAUDE_PROJECT_DIR="$T/proj" KIJITO_ARMED_OUTSIDE_TMUX=1 "$@" bash "$ARMED" 2>&1 >/dev/null )
 }
 
 echo "Remote Control is opt-in on an armed launch:"

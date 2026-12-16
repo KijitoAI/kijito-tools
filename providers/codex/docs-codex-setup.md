@@ -21,7 +21,9 @@ url = "https://api.kijito.ai/mcp"
 # http_headers = { "Authorization" = "Bearer YOUR_KIJITO_API_TOKEN" }
 ```
 
-That is the whole install. Your agent now has persistent memory across sessions.
+Then start a new Codex session (it loads MCP servers at start) and say: **set up Kijito**. In a later
+session, ask what you told it to remember: that answer is the install working. No Kijito account yet:
+https://kijito.ai/signup (API keys for the Bearer form: https://kijito.ai/account).
 
 **Headless / scripted use — two sharp edges:**
 - `codex exec` silently cancels MCP tool calls that need approval ("user cancelled MCP
