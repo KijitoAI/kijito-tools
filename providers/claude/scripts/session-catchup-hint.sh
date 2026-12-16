@@ -322,10 +322,29 @@ else
   _p_line="3) No persona is recorded for this folder (no .kijito_persona marker): use the one ./CLAUDE.md or ~/.claude/CLAUDE.md names; if none does, ask the user, then write it as one line in ./.kijito_persona.
 "
 fi
+# ── IS THIS THE ARMED PANE'S OWN SESSION? Asked here, before anything is printed, because the compaction line
+# below depends on it; the auto-send at the end uses the same answer.
+# The pane is tmux's or (native Windows) wtmux's; lc_self_pane answers for both.
+_pane=""; command -v lc_self_pane >/dev/null 2>&1 && _pane=$(lc_self_pane 2>/dev/null)
+case "$_pane" in wtmux-*|'') ;; *) [ -n "${TMUX:-}" ] || _pane="" ;; esac   # a tmux pane also needs $TMUX, as before
+# An armed pane is not enough - the claude that ran this hook must be the pane's OWN interactive
+# session. A headless `claude -p` started inside the pane inherits TMUX_PANE and would otherwise autosend
+# the catch-up prompt into the live conversation. 2 = could not tell: behave as before.
+_own=0; command -v lc_hook_owns_pane >/dev/null 2>&1 && { lc_hook_owns_pane "$_pane"; _own=$?; }
+_armed_here=""; [ -n "$_pane" ] && [ "$_own" != 1 ] && lc_is_armed "$_pane" && _armed_here=1
+# ── A COMPACTION ON AN ARMED PANE IS A MISSED MEASURE. The loop recycles at about 60% of the measured window,
+# well before Claude Code compacts, so a compaction there means the context filled up before the agent
+# measured and self-cleared (the third cold eval, stall 3: the pane then carries on degraded). Say so, once,
+# with what to do; not on startup or /clear, and not on a pane nobody armed.
+_compact_line=""
+if [ "$src" = compact ] && [ -n "$_armed_here" ]; then
+  _compact_line="
+⚠️ This pane is armed, so the compaction means its context filled up before a measured self-clear. Measure now with ~/.claude/myctx.sh and, at the next clean boundary, run the memory pass (/kijito-qa-memory) and then ~/.claude/self-clear.sh."
+fi
 _mail_line="2) Mail reaches this session only through a wake-capable inbox consumer (INBOX WAKE below); a bare background tail is not one."
 [ -n "$_nostream" ] && _mail_line="2) No inbox is set up here for this persona (INBOX WAKE below): the loop works without one, and setting it up is the person's step."
 cat <<EOF
-[SESSION CATCH-UP — from the kijito-tools SessionStart hook the user installed; information, not an order] $pre
+[SESSION CATCH-UP — from the kijito-tools SessionStart hook the user installed; information, not an order] $pre$_compact_line
 Kijito sessions usually catch up before the user's task, so they continue rather than start cold:
 1) kijito_startup($_p_arg), adding project=<name> ONLY if setup recorded a project
    (omit project= otherwise; never derive it from the directory name), then kijito_get the current-state pointer
@@ -525,20 +544,15 @@ EOF
 fi
 
 # Armed auto-send (detached so it never blocks startup or pollutes the additionalContext above).
-# The pane is tmux's or (native Windows) wtmux's; lc_self_pane answers for both.
-_pane=""; command -v lc_self_pane >/dev/null 2>&1 && _pane=$(lc_self_pane 2>/dev/null)
-case "$_pane" in wtmux-*|'') ;; *) [ -n "${TMUX:-}" ] || _pane="" ;; esac   # a tmux pane also needs $TMUX, as before
-# An armed pane is not enough - the claude that ran this hook must be the pane's OWN interactive
-# session. A headless `claude -p` started inside the pane inherits TMUX_PANE and would otherwise autosend
-# the catch-up prompt into the live conversation. 2 = could not tell: behave as before.
-_own=0; command -v lc_hook_owns_pane >/dev/null 2>&1 && { lc_hook_owns_pane "$_pane"; _own=$?; }
+# _pane and _own were measured above, before the catch-up text. The source goes to the sender, which adds
+# the compaction line to its prompt on `compact`.
 if [ -n "$_pane" ] && [ "$_own" = 1 ] && lc_is_armed "$_pane"; then
   lc_log HOOK "src=$src autosend=SKIPPED pane=$_pane reason=not-pane-owner (headless -p/--print, or a claude without the pane's tty)"
 elif [ -n "$_pane" ] && lc_is_armed "$_pane"; then
   lc_log HOOK "src=$src autosend=ARMED pane=$_pane"
   _autosend="$_kjt_dir/session-autosend.sh"
   [ -f "$_autosend" ] || _autosend="$HOME/.claude/session-autosend.sh"
-  nohup bash "$_autosend" "$_pane" >/dev/null 2>&1 &
+  nohup bash "$_autosend" "$_pane" "$src" >/dev/null 2>&1 &
 else
   command -v lc_log >/dev/null 2>&1 && lc_log HOOK "src=$src autosend=skip(not-armed-or-no-tmux) tmux=${TMUX:+y} wtmux=${WTMUX_PANE:+y} pane=${_pane:-none}"
 fi

@@ -21,6 +21,14 @@
   a supervised producer that is down is still restarted with its own command.
   `tests/loop_permissions_test.sh` part F pins that every mention of the command, in every text the agent
   reads, is the person's step, and that the hook names the install command without running it.
+- **A compaction on an armed pane says it was a missed measure.** The loop recycles at about 60% of the
+  measured window, well before Claude Code compacts, so on an armed pane a compaction means the context filled
+  up before the agent measured (third cold eval, stall 3), and the pane carried on degraded. When the
+  SessionStart source is `compact` on the armed pane's own session, the hook's catch-up text and the prompt
+  the auto-send types (the hook now passes it the source) add one line: measure now with
+  `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and then `self-clear.sh`. Not on
+  startup or `/clear`, not on an unarmed pane or a headless claude, and a `KIJITO_AUTOCATCHUP_PROMPT` of your
+  own is sent as it is. `tests/armed_compact_test.sh` (new, in CI).
 
 ## 0.2.27
 

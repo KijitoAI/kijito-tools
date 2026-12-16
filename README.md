@@ -605,6 +605,11 @@ allowed.
   status`), that the measured context has reached the target (if `myctx.sh` says the window is ASSUMED,
   see [The status line](#the-status-line)), and the lifecycle log
   (`grep SELFCLEAR ~/.claude/.lifecycle/lifecycle.log`) for a refused clear and its reason.
+- **It compacted instead of clearing.** The context filled up before the agent measured: the loop recycles
+  at about 60%, well before Claude Code compacts. On an armed pane the catch-up after the compaction (the
+  SessionStart hook's text and the prompt it types) says so and tells the agent to measure now with
+  `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and `self-clear.sh`. If it
+  keeps happening, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`.
 - **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
   there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with
   `--allow-loop`).
@@ -716,6 +721,7 @@ bash tests/install_git_home_test.sh          # a packaged install inside a git-r
 bash tests/pypi_launcher_cwd_test.sh         # pipx run --persona marks the folder it ran from
 bash tests/install_next_steps_test.sh        # the installer's Next: list has the loop's opt-in step
 bash tests/readme_accuracy_test.sh           # every variable the code reads is in the README, and the rest
+bash tests/armed_compact_test.sh             # a compaction on an armed pane says: measure now, then recycle
 node --test providers/codex/wake-helper/kijito-wake-helper.test.mjs \
             providers/codex/wake-helper/integration.test.mjs  # codex wake helper
 node providers/codex/tools/refresh-manifest.mjs --check       # codex gated hashes are current
