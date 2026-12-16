@@ -4,7 +4,7 @@
 # WHY THIS EXISTS. The post-/clear resume and both skills fail closed without ONE current-state pointer
 # that kijito_startup names. Kijito designates it per persona (MCP kijito_persona(action="set_pointer",
 # persona=..., memory_id=...), REST POST /api/persona/pointer), and kijito_startup then shows that memory
-# FIRST, in full, under "## Your current state (pointer [<id>])". The skills only said "record its ID in
+# first (after the identity block), in full, under "## Your current state (pointer [<id>])". The skills only said "record its ID in
 # your project CLAUDE.md": nothing designated the note, so a new persona's first self-clear could land in
 # a session that had no pointer to resume from (eval 2026-12-16, stall 3).
 #
@@ -62,7 +62,7 @@ check "recognises an undesignated persona by startup's own words, finds the EXIS
   'No current-state pointer is designated for "<P>"' 'Your likely current-state note is \[<id>\]' \
   'never create a second note while one exists' "$CALL" "$REST"
 check "verifies the designation and fails closed on two candidate notes" "$A" \
-  'confirm it now opens with `## Your current state \(pointer \[<id>\]\)`' 'fail closed'
+  'confirm it now shows `## Your current state \(pointer \[<id>\]\)`' 'fail closed'
 check "names the server's refusals and the stale-tool-list case" "$A" \
   "another persona's memory" 'retired one' 'cached an old tool list'
 grep -q 'record its ID (in your project `CLAUDE.md` is a good place)' "$START" \

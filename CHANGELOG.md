@@ -13,7 +13,7 @@
   `~/.claude/…` (they printed an absolute path, which a `~/.claude/…` rule does not match).
 - **The current-state note is designated as the persona's pointer.** `kijito-start` (new persona) and
   `kijito-qa-memory` designate it with `kijito_persona(action="set_pointer", persona, memory_id)` (REST
-  `POST /api/persona/pointer`) and check that `kijito_startup` then opens with
+  `POST /api/persona/pointer`) and check that `kijito_startup` then shows
   `## Your current state (pointer [<id>])`; `kijito-start` designates an existing but undesignated note
   instead of writing a second one. Recording the id in the project `CLAUDE.md` is now optional.
 - **When to measure.** The CLAUDE.md snippet says to run `myctx.sh` at each natural boundary (after a step,

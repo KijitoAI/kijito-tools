@@ -535,8 +535,8 @@ allowed.
   of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
   `~/.claude/arm-session.sh --pane %N off`. Inside the agent's session: `! ~/.claude/arm-session.sh off`.
   To stop every pane on the machine at once: `touch ~/.claude/.lifecycle/STOP`.
-- **The next session did not pick up the work.** `kijito_startup` for the persona must open with
-  `## Your current state (pointer [<id>])`. If it says no current-state pointer is designated, ask the
+- **The next session did not pick up the work.** `kijito_startup` for the persona must show
+  `## Your current state (pointer [<id>])` right after its identity block. If it says no current-state pointer is designated, ask the
   session to run `/kijito-qa-memory`, which designates the note (`kijito_persona(action="set_pointer",
   …)`) and checks that a fresh agent can resume from it. The note should start with `RESUME NOW:` and
   say what to do next.
