@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.29
 
 - **An armed pane is told when its measured context passes the recycle target.** Measuring was the agent's
   job alone: the snippet's "When to measure" rule was all that stood between an agent and running past about
