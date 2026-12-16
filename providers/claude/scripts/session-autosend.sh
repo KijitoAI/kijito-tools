@@ -26,7 +26,10 @@ else
   # rather than send-keys'ing a literal "/kijito-start" (the TUI slash-autocomplete menu is an
   # extra failure mode this path doesn't need). The skill covers catch-up + inbox-arm + new-persona
   # setup; the trailing directive carries the autonomous-resume mandate.
-  prompt="Run the kijito-start skill (Skill: kijito-start) and follow it fully — catch up deeply on memory, arm the inbox, and if this is a brand-new project with no persona yet, set that up per CLAUDE.md. Then, if the current-state / next-steps pointer shows ACTIVE WORK in progress, CONTINUE it autonomously without waiting for further instruction — work to its DONE-WHEN criteria, stopping only for a genuine gate. If there is no active work to resume, report ready."
+  # ⛔ "ARM THE INBOX" ONLY WHERE ONE IS SET UP. Setting the inbox up is the person's one-time step (the start
+  # script needs the monitor and a key file, and the loop's allow list leaves it to prompt), so this prompt must
+  # not send an unattended pane to do it: the pane would stop on a permission menu nobody answers.
+  prompt="Run the kijito-start skill (Skill: kijito-start) and follow it fully — catch up deeply on memory, arm the inbox if it is set up (if it is not, never set it up yourself: say 'inbox not set up' in your report and carry on), and if this is a brand-new project with no persona yet, set that up per CLAUDE.md. Then, if the current-state / next-steps pointer shows ACTIVE WORK in progress, CONTINUE it autonomously without waiting for further instruction — work to its DONE-WHEN criteria, stopping only for a genuine gate. If there is no active work to resume, report ready."
 fi
 
 delay="${KIJITO_AUTOCATCHUP_DELAY:-4.0}"     # seconds for the TUI to become input-ready

@@ -155,15 +155,26 @@ kijito_producer_running() {
   return 1
 }
 
-# kijito_restart_hint <launchd|systemd|task> [persona] -> the command that (re)starts a producer there.
+# kijito_inbox_person_step <persona> -> the one sentence that names kijito-inbox-start.sh, always as the PERSON's
+# step. ⛔ AN AGENT NEVER RUNS IT. It sends the person's API key to a server and leaves a producer running, so the
+# self-clear loop's allow list leaves it to prompt on purpose, and an unattended pane told to run it stops on a
+# permission menu nobody answers (the third cold eval, 2026-12-16, stall 1). Every agent-facing text that names
+# the command says the same (pinned by tests/loop_permissions_test.sh, part F); text with no supervisor to offer
+# prints this sentence rather than putting "Start it:" or "Run:" in front of the command.
+kijito_inbox_person_step() {
+  printf "Starting it is the person's step, never an agent's (it sends their API key to a server): the person runs ~/.claude/kijito-inbox-start.sh --persona %s in a terminal or after ! in Claude Code. That producer stops at logout or reboot (see the monitor README)." "${1:-<persona>}"
+}
+
+# kijito_restart_hint <launchd|systemd|task|manual> [persona] -> the command that (re)starts a producer there;
+# for manual (no supervisor) the person's step above, a whole sentence, so print it without a lead-in.
 kijito_restart_hint() {
   case "${1:-}" in
     launchd) printf 'launchctl kickstart -k gui/$(id -u)/com.kijito.inbox-monitor' ;;
     # Windows: MANUAL start first: these hosts are often personal PCs whose owners want the
     # monitor started by hand. A Scheduled Task is the opt-in autostart, never the default suggestion.
     task)    printf 'start it by hand from a normal (non-sandboxed) shell: kijito-inbox-monitor --persona %s  (or your supervisor script); if you opted into autostart, run its Scheduled Task instead: schtasks /Run /TN "<task name>"' "${2:-<persona>}" ;;
-    # No supervisor on this host: the one-command start (it starts a producer and proves it with a message).
-    manual)  printf '~/.claude/kijito-inbox-start.sh --persona %s  (starts a producer by hand; it stops at logout/reboot - see the monitor README for supervision)' "${2:-<persona>}" ;;
+    # No supervisor on this host: the one-command start, which is the PERSON's (see kijito_inbox_person_step).
+    manual)  kijito_inbox_person_step "${2:-<persona>}" ;;
     *)       printf 'systemctl --user enable --now kijito-inbox-monitor@%s' "${2:-<persona>}" ;;
   esac
 }

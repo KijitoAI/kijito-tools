@@ -267,8 +267,13 @@ exit 0 over a dead inbox. Run it any time:
 ~/.claude/inbox-selftest.sh --persona 'name (purpose)'
 ```
 
-**Not set up yet? Start it and prove it in one step.** If the monitor is installed but nothing is
-running for your persona (the install says so), run:
+**Not set up yet? Start it and prove it in one step.** This step is yours, not your agent's. The script
+sends your API key to a server, so the self-clear loop's allow list leaves it to prompt on purpose, and the
+SessionStart hook, the skills, the snippet and the heartbeat name it to the agent only as your step. The
+loop works without an inbox: an armed pane with none writes `inbox not set up` in its report, peeks at its
+mail itself (`kijito_hive_inbox(..., mark_read=false)`) and carries on. To set it up, run this in your own
+terminal, or after `!` in the agent's Claude Code session (then the agent sees the output and the waiter
+line it names):
 
 ```sh
 ~/.claude/kijito-inbox-start.sh --persona <name>
@@ -303,8 +308,9 @@ re-armed. The SessionStart hook and the `kijito-start` skill instead have the ag
 has no time limit, and the exit is what wakes the session. The agent re-arms it first and then reads the
 inbox, so mail that arrives in between is in that read. A source-DOWN alert that recovers within
 `--grace` seconds (default 600) wakes nobody; `--grace 0` wakes on every alert. Exit `2` means no stream
-(nothing is collecting the persona's mail, and the line says how to start it), and `4` means another
-waiter already watches the stream.
+(nothing is collecting the persona's mail; the line names a supervisor's restart command, or, with no
+supervisor, says that starting one is your step and that the agent should not re-arm), and `4` means
+another waiter already watches the stream.
 
 Three hops, and the verdict names the one that broke: **producer** (a producer runs *and covers this
 persona*, not a sibling's) · **stream** (the message actually lands in this persona's event file) ·
@@ -573,8 +579,9 @@ the agent to run, and the rule that allows it:
 
 Needs no rule: starting the cold-boot subagent (the Agent tool), and read-only commands inside the
 working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still ask (or are refused under
-`dontAsk`): `~/.claude/kijito-inbox-start.sh` (starting the inbox producer is a one-time setup step a
-person runs, and the producer survives `/clear`, so the loop never needs it), `ps -eo pid,etime,command |
+`dontAsk`): `~/.claude/kijito-inbox-start.sh` (setting up the inbox is a one-time step a person runs,
+and the producer survives `/clear`, so the loop never needs it; every text the agent reads names it only
+as the person's step), `ps -eo pid,etime,command |
 grep …` and `kill <pid>` for stacked inbox consumers, restarting the inbox producer (`systemctl --user …`,
 `launchctl kickstart …`), and writing the project `CLAUDE.md` (optional: the current-state note is
 designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too).
@@ -601,6 +608,11 @@ allowed.
 - **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
   there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with
   `--allow-loop`).
+- **The agent reports `inbox not set up`.** No inbox stream exists for its persona on this machine, so
+  no mail wakes it. That is fine for the loop: the agent peeks at its mail at its own boundaries and
+  carries on, and it never sets the inbox up itself (that is your one-time step). To set it up, run
+  `~/.claude/kijito-inbox-start.sh --persona <name>` yourself (see
+  [Proving the inbox wake path](#proving-the-inbox-wake-path)).
 - **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
   of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
   `~/.claude/arm-session.sh --pane %N off`; run by the claude in another pane, whose own pane was not

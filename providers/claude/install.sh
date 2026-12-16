@@ -334,6 +334,8 @@ elif [ -z "$INBOX_STREAM" ] && [ "$MONITOR_INSTALLED" = 0 ]; then
   echo "  still missing (the monitor, an API key), starts the inbox, and is not done until a message you"
   echo "  send yourself wakes your agent:"
   echo "      $DEST/kijito-inbox-start.sh --persona $SELFTEST_PERSONA"
+  echo "  That is your step, not your agent's; the self-clear loop works without an inbox (the agent says"
+  echo "  \"inbox not set up\" in its report and checks its mail itself)."
 elif [ -x "$DEST/inbox-selftest.sh" ]; then
   set +e
   "$DEST/inbox-selftest.sh" ${SELFTEST_PERSONA:+--persona "$SELFTEST_PERSONA"}

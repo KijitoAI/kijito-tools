@@ -7,6 +7,20 @@
   --published` gave up after about 2.5, so the publish-npm run of both releases ended red although both
   published correctly. Each registry fetch now keeps trying for 10 minutes (`--wait <seconds>` overrides it)
   and says how long it waited when it fails.
+- **An agent never sets up the inbox; the self-clear loop works without one.** With a persona marker and no
+  inbox stream, the SessionStart hook told the agent, after every `/clear`, to run
+  `~/.claude/kijito-inbox-start.sh`, which the loop's allow list leaves to prompt on purpose (it sends the
+  person's API key to a server, and needs `uv tool install kijito-inbox-monitor` and a key file), so an
+  unattended pane that followed it stopped on a permission menu nobody answers (third cold eval, stall 1). The
+  hook, the `kijito-start` skill, the CLAUDE.md snippet, the post-`/clear` prompt, the heartbeat's idle nudge,
+  the waiter's NO STREAM line and the self-test now agree: setting the inbox up is a one-time step the person
+  runs (in a terminal, or after `!` in the session); the agent tells them once when someone is there, writes
+  "inbox not set up" in its report, peeks at its mail with `kijito_hive_inbox(..., mark_read=false)` at its own
+  boundaries and carries on. With no stream the hook no longer prints a waiter or a Monitor line (either would
+  wait on a file nothing writes), and the waiter says not to re-arm. Arming a stream that exists is unchanged;
+  a supervised producer that is down is still restarted with its own command.
+  `tests/loop_permissions_test.sh` part F pins that every mention of the command, in every text the agent
+  reads, is the person's step, and that the hook names the install command without running it.
 
 ## 0.2.27
 

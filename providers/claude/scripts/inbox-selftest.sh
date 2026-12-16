@@ -76,7 +76,7 @@ verdict() {   # $1=producer_ok $2=stream_ok $3=consumer_ok (each 1/0) -> prints,
   if [ "$_p" = 0 ]; then
     printf '%s\n' "VERDICT: NOT WORKING — failing hop: PRODUCER"
     printf '%s\n' "  Nothing is collecting ${PERSONA:-this persona}'s mail, so no message can reach you."
-    printf '%s\n' "  Run: $(restart_hint)"
+    restart_line
     return 1
   fi
   if [ "$_s" = 0 ]; then
@@ -112,6 +112,17 @@ verdict() {   # $1=producer_ok $2=stream_ok $3=consumer_ok (each 1/0) -> prints,
   fi
   printf '%s\n' "VERDICT: WORKING — a message sent to ${PERSONA} reached the stream and a consumer is attached."
   return 0
+}
+
+# The fix line for a down producer. With no supervisor installed, starting one is the PERSON's step
+# (kijito-inbox-start.sh sends their API key to a server; an agent never runs it), so the lib's sentence is
+# printed as it is, never behind "Run:".
+restart_line() {
+  if command -v kijito_supervisor_for >/dev/null 2>&1 && [ "$(kijito_supervisor_for "${PERSONA:-}")" = manual ]; then
+    printf '  %s\n' "$(kijito_restart_hint manual "${PERSONA:-<persona>}")"
+  else
+    printf '%s\n' "  Run: $(restart_hint)"
+  fi
 }
 
 restart_hint() {

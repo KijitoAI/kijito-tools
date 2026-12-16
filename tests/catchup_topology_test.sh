@@ -204,11 +204,13 @@ check_hook() {
     grn "$label: no producer, systemd unit installed → DOWN with a systemd restart hint"
   else red "$label: no producer, systemd unit installed → missing DOWN or systemd hint"; bad=1; fi
   # ---- C2: the same machine with NO supervisor installed (never "UP (systemd)" on a box without it) ----
+  # No supervisor and no stream: the inbox was never set up here, so the start command is named as the
+  # PERSON's step (kijito-inbox-start.sh sends their key to a server; an agent never runs it).
   out="$(FAKE_SYSTEMD_UNIT=0 FAKE_PRODUCER=0 FAKE_ARMED=0 run_hook "$hook" "$h" "$proj")"
-  if grep -q "producer: DOWN" <<<"$out" && grep -q "kijito-inbox-start.sh --persona dave" <<<"$out" \
-     && ! grep -q "systemctl" <<<"$out"; then
-    grn "$label: no supervisor installed → the restart hint is kijito-inbox-start.sh, never systemctl"
-  else red "$label: no supervisor installed, but the hint still names systemd"; bad=1; fi
+  if grep -q "producer: DOWN" <<<"$out" && grep -q "kijito-inbox-start.sh' --persona 'dave'" <<<"$out" \
+     && tr '\n' ' ' <<<"$out" | grep -q "the person runs it, never you" && ! grep -q "systemctl" <<<"$out"; then
+    grn "$label: no supervisor installed → kijito-inbox-start.sh, as the person's step, never systemctl"
+  else red "$label: no supervisor installed: $(grep -E 'producer:|kijito-inbox-start|systemctl' <<<"$out")"; bad=1; fi
   local hm; hm="$(make_home linux dave yes)"
   out="$(FAKE_SYSTEMD_UNIT=0 FAKE_PRODUCER=1 FAKE_PRODUCER_PERSONA=dave FAKE_ARMED=0 run_hook "$hook" "$hm" "$proj")"
   rm -rf "$hm"
@@ -229,11 +231,13 @@ check_hook() {
   elif grep -q "systemctl" <<<"$out"; then
     red "$label: no systemctl on PATH, but the hint names it: $(grep -o '[^.]*systemctl[^.]*' <<<"$out" | head -1)"; bad=1
   else grn "$label: no systemctl on PATH → the hint never names systemctl"; fi
+  # Nothing is installed and nothing writes a stream, so there is nothing to consume yet: no waiter and no
+  # Monitor line (either would wait on a file that does not exist), only the person's step.
   if grep -q "/.kijito-monitor/" <<<"$out"; then
     red "$label: no systemd, but the hint points at the systemd stream path ~/.kijito-monitor/"; bad=1
-  elif grep -q "tail -n 0 -F $h/.local/state/kijito-inbox-monitor/events.dave.ndjson" <<<"$out"; then
-    grn "$label: no supervisor → the consumer line names the stream kijito-inbox-start.sh will create"
-  else red "$label: no supervisor → consumer line names no usable stream: $(grep -o 'tail -n 0 -F [^ ]*' <<<"$out" | head -1)"; bad=1; fi
+  elif ! grep -q "tail -n 0 -F" <<<"$out" && ! grep -q "Bash(command=" <<<"$out" && grep -q "kijito-inbox-start.sh' --persona 'dave'" <<<"$out"; then
+    grn "$label: no supervisor and no stream → no consumer line, and the start command for the person"
+  else red "$label: no supervisor and no stream → $(grep -oE 'tail -n 0 -F [^ ]*|Bash\(command=[^)]*' <<<"$out" | head -2)"; bad=1; fi
   if grep -qiE "do not skip|first action|do this before|do NOT skip" <<<"$out"; then
     red "$label: the hint still reads as orders: $(grep -oiE '[^.]*(do not skip|first action|do this before)[^.]*' <<<"$out" | head -1)"; bad=1
   else grn "$label: the hint is phrased as information, not orders"; fi

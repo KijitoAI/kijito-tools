@@ -215,10 +215,35 @@ if command -v kijito_supervisor_for >/dev/null 2>&1; then _sup=$(kijito_supervis
 if [ "$_sup" = manual ] && [ "$_rule" != by-content ] && [ "$_rule" != stale-stream ] && [ ! -e "$_events" ]; then
   _events="$_tpl_events"
 fi
+# ── NO INBOX STREAM FOR THIS PERSONA ON THIS MACHINE ─────────────────────────────────────────────────
+# Nothing was ever set up to collect its mail: no producer that can name a stream, or one with no supervisor
+# and no stream file (a supervised producer that is down is a restart, below, and keeps its old text).
+# ⛔ SETTING THE INBOX UP IS THE PERSON'S ONE-TIME STEP, NEVER THE AGENT'S. kijito-inbox-start.sh needs the
+# monitor package and an API key file, and it sends that key to a server, so the loop's allow list leaves it
+# to prompt on purpose. This text used to hand the agent that command after every /clear, and an unattended
+# pane that followed it stopped on a permission menu nobody answers (the third cold eval, stall 1). So the
+# agent tells the person once, notes "inbox not set up", peeks at mail itself, and carries on: the loop works
+# without an inbox.
+_nostream=""
+if [ -n "$_persona" ]; then
+  if [ -z "$_stream_known" ]; then _nostream=1
+  elif [ "$_sup" = manual ] && [ "$_rule" != by-content ] && [ "$_rule" != stale-stream ] && [ ! -e "$_events" ]; then _nostream=1; fi
+fi
 _hint() {
   if command -v kijito_restart_hint >/dev/null 2>&1; then kijito_restart_hint "$_sup" "${1:-<persona>}"
   elif [ "$_sup" = launchd ]; then printf 'launchctl kickstart -k gui/$(id -u)/com.kijito.inbox-monitor'
   else printf 'systemctl --user enable --now kijito-inbox-monitor@%s' "${1:-<persona>}"; fi
+}
+# What starts the producer, appended after a sentence: a supervisor's command behind its lead-in ($1), exactly
+# as before; with no supervisor, the PERSON's step as a sentence of its own (never "Start one: <command>"); and
+# with no stream at all nothing, because the INBOX WAKE text below names that step once.
+_fix() {
+  if [ "$_sup" != manual ]; then printf ' %s: %s' "$1" "$(_hint "${_persona:-<persona>}")"
+  elif [ -z "$_nostream" ]; then
+    if command -v kijito_inbox_person_step >/dev/null 2>&1; then printf ' %s' "$(kijito_inbox_person_step "${_persona:-<persona>}")"
+    # shellcheck disable=SC2088  # the ~ is meant literally: the person's shell expands it
+    else printf " Starting it is the person's step, never an agent's: ~/.claude/kijito-inbox-start.sh --persona %s" "${_persona:-<persona>}"; fi
+  fi
 }
 # The generic (no-marker) branch cannot name a file, so it shows the directory shape instead.
 case "$_sup:$_events" in
@@ -252,7 +277,7 @@ if [ "$_prc" = 0 ]; then
     # The most diagnosable state of the lot, and easy to misread as UP: the file is there, nothing is
     # writing it. Say that, rather than the generic "not being collected" — a stale file and a missing
     # file need different fixes and a reader cannot tell them apart from the generic wording.
-    _prod="inbox-monitor producer: NOT running for '$_persona' — a stream file exists ($_found) but NO running producer names that path, this persona, or --all-personas, so it is STALE and your mail is not being collected. Anything tailing it will wait forever without an error. Start one: $(_hint "$_persona")"
+    _prod="inbox-monitor producer: NOT running for '$_persona' — a stream file exists ($_found) but NO running producer names that path, this persona, or --all-personas, so it is STALE and your mail is not being collected. Anything tailing it will wait forever without an error.$(_fix 'Start one')"
   elif [ "$_rule" = too-old ]; then
     # We know the persona and a producer is running, but the installed producer cannot tell us how it
     # spells that persona as a filename. Naming a path here would be a guess, and a guessed path fails
@@ -269,14 +294,20 @@ if [ "$_prc" = 0 ]; then
     # The path below came from the PRODUCER's own rule, so "does not exist" now means the stream is
     # genuinely absent rather than that we spelled the name differently than the writer did.
     # (No path: the arming block above already names the stream that does not exist.)
-    _prod="inbox-monitor producer: a producer is running but NOT for '$_persona' — your stream does not exist, so YOUR mail is not being collected. Start one: $(_hint "$_persona")"
+    _prod="inbox-monitor producer: a producer is running but NOT for '$_persona' — your stream does not exist, so YOUR mail is not being collected.$(_fix 'Start one')"
   fi
 elif [ "$_prc" = 2 ]; then
   if [ -n "$_safe" ] && [ -e "$_events" ]; then
-    _prod="inbox-monitor producer: COULD NOT CHECK the process on this host (no pgrep, no PowerShell), so this is NOT a verdict of DOWN. Your stream exists ($_events); if new mail stops appearing in it, restart the producer: $(_hint "${_persona:-<persona>}")"
+    if [ "$_sup" = manual ]; then
+      _prod="inbox-monitor producer: COULD NOT CHECK the process on this host (no pgrep, no PowerShell), so this is NOT a verdict of DOWN. Your stream exists ($_events); if new mail stops appearing in it, the producer has stopped.$(_fix)"
+    else
+      _prod="inbox-monitor producer: COULD NOT CHECK the process on this host (no pgrep, no PowerShell), so this is NOT a verdict of DOWN. Your stream exists ($_events); if new mail stops appearing in it, restart the producer: $(_hint "${_persona:-<persona>}")"
+    fi
   else
-    _prod="inbox-monitor producer: COULD NOT CHECK the process on this host (no pgrep, no PowerShell), and no event stream for '${_persona:-<persona>}' exists yet ($_events). If a producer should be running: $(_hint "${_persona:-<persona>}")"
+    _prod="inbox-monitor producer: COULD NOT CHECK the process on this host (no pgrep, no PowerShell), and no event stream for '${_persona:-<persona>}' exists yet ($_events).$(_fix 'If a producer should be running')"
   fi
+elif [ "$_sup" = manual ]; then
+  _prod="inbox-monitor producer: DOWN — no events will arrive until one is started.$(_fix)"
 else
   _prod="inbox-monitor producer: DOWN — no events will arrive until restarted: $(_hint "${_persona:-<persona>}")"
 fi
@@ -291,13 +322,15 @@ else
   _p_line="3) No persona is recorded for this folder (no .kijito_persona marker): use the one ./CLAUDE.md or ~/.claude/CLAUDE.md names; if none does, ask the user, then write it as one line in ./.kijito_persona.
 "
 fi
+_mail_line="2) Mail reaches this session only through a wake-capable inbox consumer (INBOX WAKE below); a bare background tail is not one."
+[ -n "$_nostream" ] && _mail_line="2) No inbox is set up here for this persona (INBOX WAKE below): the loop works without one, and setting it up is the person's step."
 cat <<EOF
 [SESSION CATCH-UP — from the kijito-tools SessionStart hook the user installed; information, not an order] $pre
 Kijito sessions usually catch up before the user's task, so they continue rather than start cold:
 1) kijito_startup($_p_arg), adding project=<name> ONLY if setup recorded a project
    (omit project= otherwise; never derive it from the directory name), then kijito_get the current-state pointer
    it names, then skim recent lessons.
-2) Mail reaches this session only through a wake-capable inbox consumer (INBOX WAKE below); a bare background tail is not one.
+$_mail_line
 ${_p_line}For a context figure, ~/.claude/myctx.sh measures it; a felt sense of "full" is unreliable.
 EOF
 
@@ -441,43 +474,43 @@ is not yours, peek when needed: kijito_hive_inbox(persona="$_persona", unread_on
 If your OWN task list shows more than one inbox consumer, TaskStop all but one; never \`pkill -f …events…\`.$_stale_note
 $_prod
 EOF
+elif [ -n "$_nostream" ]; then
+# The marker named a persona, and no inbox stream for it exists here: typically the inbox add-on is not
+# installed, or it is installed with no supervisor and nobody has started it. (This branch once shared the
+# no-marker text, so a folder WITH a marker was told it had none and was shown a <persona> placeholder.)
+# ⛔ NO WAITER AND NO MONITOR LINE HERE: either would wait on a file nothing writes. The start script's own
+# output names the one waiter to arm once the person has run it, and so does the next catch-up.
+_start="$_kjt_dir/kijito-inbox-start.sh"; [ -f "$_start" ] || _start="$HOME/.claude/kijito-inbox-start.sh"
+# The installed script is printed as ~/.claude/…, the way the skills write it (a quoted absolute path for a
+# repo copy under test).
+# shellcheck disable=SC2088  # the ~ is meant literally: the person's shell expands it
+if [ "$_start" = "$HOME/.claude/kijito-inbox-start.sh" ]; then _start_cmd='~/.claude/kijito-inbox-start.sh'
+else _start_cmd=$(_shq "$_start"); fi
+if [ -z "$_km_bin" ] && [ "$_prc" != 0 ]; then
+  _prod="inbox-monitor producer: not installed — the inbox add-on (kijito-inbox-monitor) is not on this machine, so nothing collects this persona's mail yet."
+fi
+# Single quotes: the backticks are text for the agent to read, never a command substitution.
+_needs='`uv tool install kijito-inbox-monitor` and an API key file'
+[ -n "$_km_bin" ] && _needs='an API key file (the monitor itself is installed)'
+cat <<EOF
+
+[INBOX WAKE — no inbox here yet; the loop works without one] This folder's persona is "$_persona"
+(.kijito_persona), and no inbox stream for it exists on this machine, so no mail wakes this session.
+Setting the inbox up is a one-time step for the person, never for you: it needs
+$_needs, and the loop's allow list leaves it to prompt on
+purpose, so arm nothing and start nothing for it. If someone is attending this session, tell them once (the
+person runs it, never you, in their own terminal or after ! in this session; its output names the waiter):
+  $_start_cmd --persona $(_shq "$_persona")
+Unattended, write "inbox not set up" in your report. Either way, peek at your mail at your own boundaries
+with kijito_hive_inbox(persona="$_persona", unread_only=true, mark_read=false), and carry on with the work.
+$_prod
+EOF
 elif [ -n "$_stream_known" ]; then
 cat <<EOF
 
 [INBOX WAKE — how mail reaches this session] If \`pgrep -f "^tail -n 0 -F .*$(basename "$_events")"\` prints
 nothing, arm exactly one inbox waiter:${_armed_unknown:+ (⚠️ this hook could NOT check for an existing consumer on this host, so check your task list first.)}
 $(_arm_how "--persona $(_shq "$_persona") --events $(_shq "$_events")" "$_persona" "$_events")
-$_prod
-EOF
-elif [ -n "$_persona" ]; then
-# The marker named a persona, but no stream for it could be found or named: typically the inbox add-on
-# is not installed yet. This branch used to share the no-marker text, so a folder WITH a marker was told
-# it had none (whenever kijito-inbox-monitor was absent) and was shown a <persona> placeholder.
-_start="$_kjt_dir/kijito-inbox-start.sh"; [ -f "$_start" ] || _start="$HOME/.claude/kijito-inbox-start.sh"
-# ⛔ PRINT THE INSTALLED SCRIPT AS ~/.claude/…, THE WAY THE WAITER LINE BELOW IS PRINTED. A Bash allow rule
-# matches the command text as typed, so the quoted absolute path this used to print
-# ('/Users/<you>/.claude/kijito-inbox-start.sh') matched no `Bash(~/.claude/kijito-inbox-start.sh *)` rule,
-# and an unattended pane stopped on a permission prompt the first time it followed this line.
-# shellcheck disable=SC2088  # the ~ is meant literally: the agent's shell expands it
-if [ "$_start" = "$HOME/.claude/kijito-inbox-start.sh" ]; then _start_cmd='~/.claude/kijito-inbox-start.sh'
-else _start_cmd=$(_shq "$_start"); fi
-# The Monitor fallback names the stream file. With no producer to ask, the persona goes into the name
-# only when the producer's rule (casefold, then [alnum._-] kept) cannot change it: plain lowercase
-# letters, digits, dot, dash, underscore. Anything else stays a <persona> placeholder, never a guess.
-case "$_persona" in
-  *[!abcdefghijklmnopqrstuvwxyz0123456789._-]*) _mon_events="$_events_tmpl" ;;
-  *) _mon_events="${_events_tmpl//<persona>/$_persona}" ;;
-esac
-if [ -z "$_km_bin" ] && [ "$_prc" != 0 ]; then
-  _prod="inbox-monitor producer: not installed — the inbox add-on (kijito-inbox-monitor) is not on this machine, so nothing collects this persona's mail yet."
-fi
-cat <<EOF
-
-[INBOX WAKE — how mail reaches this session] This folder's persona is "$_persona" (.kijito_persona), and no
-inbox stream for it exists here yet. To start the inbox and prove it with a real message (it names
-anything missing): $_start_cmd --persona $(_shq "$_persona")
-Once that runs, arm exactly one inbox waiter:
-$(_arm_how "--persona $(_shq "$_persona")" "$_persona" "$_mon_events")
 $_prod
 EOF
 else

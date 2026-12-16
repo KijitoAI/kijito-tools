@@ -17,6 +17,13 @@
 #      nudges tell the agent to run is matched by that list, or is named in the README as left out on purpose;
 #      kijito-inbox-start.sh itself is left out (it hands a key file to a server: a one-time setup step a
 #      person runs, and the producer it starts survives /clear), and no rule in the list matches it;
+#   F. and nothing the agent reads tells it to run kijito-inbox-start.sh: every mention is the PERSON's step,
+#      and the texts that say "arm the inbox" say it only for an inbox that is set up (the third cold eval,
+#      2026-12-16, stall 1: after every /clear the hook told the agent to run it, the list left it to prompt,
+#      and an unattended pane stopped on a permission menu nobody answers). Checked on the hook's output with a
+#      persona marker and no stream, with no stream and the monitor installed, and with a stream and no
+#      producer; on the waiter's no-stream line, the lib's sentence, the skills, the snippet, the autosend
+#      prompt and the heartbeat's nudges. Controls: the 0.2.27 wording of each fails, the person's step passes.
 #   D. the installer writes no permission rule without --allow-loop, and with it appends exactly the list
 #      (keeping the user's rules and their order, no duplicates on a re-run), and says once that the rules
 #      apply to every session and that kijito_persona also allows retire, merge and rename;
@@ -44,6 +51,12 @@ mkdir -p "$T/bin" "$T/shims" "$T/inst/.claude" "$T/proj" "$T/out"
 cp "$SD/"* "$T/inst/.claude/"
 printf 'alice\n' > "$T/proj/.kijito_persona"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$T/shims/pgrep"; chmod +x "$T/shims/pgrep"   # nothing running
+# No supervisor here, whatever this machine runs: a Mac with a real launchd job (or a box with a kijito unit)
+# would otherwise make the supervisor probe answer for the host instead of the fixture.
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/shims/launchctl"; chmod +x "$T/shims/launchctl"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/shims/systemctl"; chmod +x "$T/shims/systemctl"   # knows no units
+# The hook's text NAMES an install command; it must never RUN one (a stray backtick in that text once did).
+for c in uv pipx; do printf '#!/usr/bin/env bash\necho "$0 $*" >> "%s/out/ran-installer"\nexit 1\n' "$T" > "$T/shims/$c"; chmod +x "$T/shims/$c"; done
 
 hook() {  # $1 = HOME, rest = extra env; the installed hook's stdout for a session in $T/proj
   local h="$1"; shift
@@ -55,11 +68,14 @@ hook() {  # $1 = HOME, rest = extra env; the installed hook's stdout for a sessi
 
 echo "A. the installed scripts print themselves as ~/.claude/…"
 out=$(hook "$T/inst"); printf '%s\n' "$out" > "$T/out/hook-nostream.txt"
+# The command is still printed (for the person to run), spelled as the person would type it.
 if grep -qF "~/.claude/kijito-inbox-start.sh --persona 'alice'" <<<"$out"; then
-  grn "hook, no stream yet: the start command is ~/.claude/kijito-inbox-start.sh --persona 'alice'"
+  grn "hook, no stream yet: the person's command is written ~/.claude/kijito-inbox-start.sh --persona 'alice'"
 else red "hook, no stream yet: $(grep -n 'kijito-inbox-start' <<<"$out")"; fi
 grep -qF "$T/inst/.claude/" <<<"$out" && red "hook, no stream yet: an absolute ~/.claude path is printed: $(grep -nF "$T/inst/.claude/" <<<"$out" | head -2)" \
   || grn "hook, no stream yet: no absolute /…/.claude/ path anywhere in the text"
+[ -e "$T/out/ran-installer" ] && red "hook, no stream yet: the hook RAN an installer: $(cat "$T/out/ran-installer")" \
+  || grn "hook, no stream yet: it names the install command and runs nothing (no uv, no pipx)"
 
 # A stream that resolves: a producer that answers --safe-persona, and the stream file it names.
 cat > "$T/bin/kijito-inbox-monitor" <<'SHIM'
@@ -71,12 +87,18 @@ printf '{"event": "armed", "persona": "%s", "cursor": 1}\n' "$p" >> "$ev"
 sleep 300 & wait
 SHIM
 chmod +x "$T/bin/kijito-inbox-monitor"
+out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor"); printf '%s\n' "$out" > "$T/out/hook-nostream-monitor.txt"
 mkdir -p "$T/inst/.local/state/kijito-inbox-monitor"
 printf '{"event": "armed", "persona": "alice"}\n' > "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
 out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor"); printf '%s\n' "$out" > "$T/out/hook-stream.txt"
 grep -qF 'Bash(command="python3 -I ~/.claude/kijito-inbox-wait.py --persona' <<<"$out" \
   && grn "hook, stream known: the waiter is python3 -I ~/.claude/kijito-inbox-wait.py" \
   || red "hook, stream known: $(grep -n 'kijito-inbox-wait' <<<"$out")"
+# The waiter's own NO STREAM line (installed copy, no supervisor): the agent reads it when it arms on nothing.
+out=$(cd "$T/proj" && env -u CLAUDE_PROJECT_DIR -u KIJITOMON_BIN HOME="$T/inst" PATH="$T/shims:/usr/bin:/bin:${PATH}" \
+      python3 -I "$T/inst/.claude/kijito-inbox-wait.py" --persona alice --events "$T/inst/no-such-stream.ndjson" 2>&1); rc=$?
+printf '%s\n' "$out" > "$T/out/waiter-nostream.txt"
+[ "$rc" = 2 ] && grn "waiter, no stream: exit 2 (its line is checked in part F)" || red "waiter, no stream: rc=$rc $out"
 
 # kijito-inbox-start.sh, installed, to its exit-3 text (stream proven, consumer left). The self-test is
 # shimmed AT the installed path, so the line it prints is the installed one (no network).
@@ -221,6 +243,8 @@ src = {
     "kijito-qa-memory": rd(os.path.join(cl, "skills", "kijito-qa-memory", "SKILL.md")),
     "hook(no stream)": rd(os.path.join(out, "hook-nostream.txt")),
     "hook(stream)": rd(os.path.join(out, "hook-stream.txt")),
+    "hook(no stream, monitor)": rd(os.path.join(out, "hook-nostream-monitor.txt")),
+    "waiter(no stream)": rd(os.path.join(out, "waiter-nostream.txt")),
     "kijito-inbox-start": rd(os.path.join(out, "inbox-start.txt")),
 }
 # The heartbeat's nudge texts (the prompt="…" assignments in the watchdog).
@@ -369,6 +393,8 @@ src = {
     "kijito-qa-memory": rd(cl + "/skills/kijito-qa-memory/SKILL.md"),
     "hook(no stream)": rd(out_dir + "/hook-nostream.txt"),
     "hook(stream)": rd(out_dir + "/hook-stream.txt"),
+    "hook(no stream, monitor)": rd(out_dir + "/hook-nostream-monitor.txt"),
+    "waiter(no stream)": rd(out_dir + "/waiter-nostream.txt"),
     "heartbeat nudge": "\n".join(re.findall(r'prompt="([^"]*)"', rd(cl + "/scripts/heartbeat-watchdog.sh"))),
 }
 for i, a in enumerate(extra):
@@ -447,6 +473,140 @@ out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'RULE:mcp__k
 out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'RULE:mcp__kijito__kijito_hive_*'); rc=$?
 [ "$rc" = 1 ] && grep -qF 'FAIL  rule mcp__kijito__kijito_hive_* is not one tool' <<<"$out" \
   && grn "control: a prefix rule (mcp__kijito__kijito_hive_*) fails" || red "control (prefix) passed: $out"
+
+echo "F. kijito-inbox-start.sh is the person's step: nothing tells the agent to run it"
+cat > "$T/person.py" <<'PY'
+import re, sys
+# person.py <label>=<file> ...   (each file one agent-facing text); prints ok/FAIL lines, exit 1 on any FAIL.
+# A RUNNABLE mention: ~/.claude/kijito-inbox-start.sh, or a quoted absolute path to it (a repo copy).
+MENTION = re.compile(r"(?:~/\.claude/|'/[^'\s]*/)kijito-inbox-start\.sh'?")
+PERSON = re.compile(r"\b(?:the|a) person\b", re.I)
+NOT_AGENT = re.compile(r"\b(?:never|not) (?:you|yours|for you|an agent|an agent's|the agent|for an agent)\b"
+                       r"|\bnever (?:set|run) it(?: up)? yourself\b", re.I)
+# An order in front of the command: "Start it: <cmd>", "Start one: <cmd>", "Run: <cmd>", "restarted: <cmd>",
+# "start one and prove it end to end with <cmd>", "To start the inbox ...: <cmd>" (the 0.2.27 wordings).
+ORDER = re.compile(r"(?:\b(?:start it|start one|run|restart the producer|restarted|should be running)\s*:"
+                   r"|start one and prove it end to end with|to start the inbox[^.]*:)\s*[`'\"]?\s*$", re.I)
+def sentence(text, a, b):
+    """The sentence around text[a:b]: back to the last sentence end, blank line or list item, forward to the next."""
+    pre = text[max(0, a - 600):a]
+    cut = max([m.end() for m in re.finditer(r"[.?](?:\s|$)|\n\s*\n|\n\s*[-*] ", pre)] or [0])
+    post = text[b:b + 600]
+    m = re.search(r"[.?](?:\s|$)|\n\s*\n", post)
+    return pre[cut:] + text[a:b] + (post[:m.end()] if m else post)
+bad = 0
+for arg in sys.argv[1:]:
+    label, path = arg.split("=", 1)
+    text = open(path, encoding="utf-8").read()
+    n = 0
+    for m in MENTION.finditer(text):
+        n += 1
+        sent = " ".join(sentence(text, m.start(), m.end()).split())
+        lead = text[max(0, m.start() - 80):m.start()].replace("\n", " ")
+        ok = bool(PERSON.search(sent)) and bool(NOT_AGENT.search(sent)) and not ORDER.search(lead)
+        bad += 0 if ok else 1
+        shown = sent if not ok else sent[:150] + ("…" if len(sent) > 150 else "")
+        print(("ok    " if ok else "FAIL  ") + "[%s] the person's step, never the agent's: %s" % (label, shown))
+    print("COUNT %s %d" % (label, n))
+sys.exit(1 if bad else 0)
+PY
+cat > "$T/arm.py" <<'PY'
+import re, sys
+# arm.py <kind>=<file> ...  kind = snippet | autosend | heartbeat | kijito-start. "Arm the inbox" only for an inbox
+# that is set up, and, for one that is not, the person's step, the note and the peek.
+NEED = {"snippet": ["inbox not set up", "the loop works without an inbox", "mark_read=false"],
+        "autosend": ["inbox not set up", "never set it up yourself"],
+        "heartbeat": ["never yours", "do not set it up", "mark_read=false"],
+        "kijito-start": ["inbox not set up", "The loop works without an inbox", "you never set it up yourself",
+                         'kijito_hive_inbox(persona="<P>", unread_only=true, mark_read=false)']}
+bad = 0
+for arg in sys.argv[1:]:
+    kind, path = arg.split("=", 1)
+    t = " ".join(open(path, encoding="utf-8").read().split())
+    if kind == "heartbeat":
+        t = t.split("YOUR INBOX IS DEAF")[0]          # the deaf-inbox nudge is about a stream that exists
+    arms = [m.start() for m in re.finditer(r"\barm (?:your|the) inbox\b|\bconsumer is armed\b", t, re.I)]
+    uncond = [t[max(0, a - 40):a + 60] for a in arms
+              if not re.search(r"if (?:it is|it's|one is) set up|inbox is set up", t[max(0, a - 60):a + 60], re.I)]
+    ok = bool(arms) and not uncond
+    print(("ok    " if ok else "FAIL  ") + "[%s] says to arm the inbox only if it is set up%s"
+          % (kind, "" if ok else ": %r" % (uncond or "no arm sentence found")))
+    bad += 0 if ok else 1
+    miss = [w for w in NEED[kind] if w not in t]
+    print(("ok    " if not miss else "FAIL  ") + "[%s] with no inbox: %s%s"
+          % (kind, "; ".join(NEED[kind]), "" if not miss else " (missing: %s)" % miss))
+    bad += 1 if miss else 0
+sys.exit(1 if bad else 0)
+PY
+# The agent-facing texts. The autosend prompt and the heartbeat's nudges are the prompt="…" strings in the scripts.
+python3 - "$REPO" "$T/out" <<'PY'
+import os, re, sys
+repo, out = sys.argv[1:3]
+cl = os.path.join(repo, "providers", "claude")
+def rd(p): return open(p, encoding="utf-8").read()
+open(os.path.join(out, "autosend-prompts.txt"), "w").write(
+    "\n".join(re.findall(r'prompt="([^"$]*)"', rd(os.path.join(cl, "scripts", "session-autosend.sh")))))
+open(os.path.join(out, "heartbeat-prompts.txt"), "w").write(
+    "\n".join(re.findall(r'prompt="([^"]*)"', rd(os.path.join(cl, "scripts", "heartbeat-watchdog.sh")))))
+PY
+(cd "$T/proj" && env -u CLAUDE_PROJECT_DIR HOME="$T/inst" PATH="$T/shims:/usr/bin:/bin:${PATH}" \
+   bash -c '. "$1"; kijito_restart_hint manual alice' _ "$T/inst/.claude/kijito-persona-lib.sh") > "$T/out/lib-manual.txt" 2>&1
+CL="$REPO/providers/claude"
+python3 "$T/person.py" "hook(no stream)=$T/out/hook-nostream.txt" "hook(no stream, monitor)=$T/out/hook-nostream-monitor.txt" \
+  "hook(stream, no producer)=$T/out/hook-stream.txt" "waiter(no stream)=$T/out/waiter-nostream.txt" \
+  "lib(kijito_restart_hint manual)=$T/out/lib-manual.txt" "kijito-start=$CL/skills/kijito-start/SKILL.md" \
+  "kijito-qa-memory=$CL/skills/kijito-qa-memory/SKILL.md" "snippet=$CL/CLAUDE.md.snippet" \
+  "autosend prompt=$T/out/autosend-prompts.txt" "heartbeat nudges=$T/out/heartbeat-prompts.txt" > "$T/out/f.txt"
+while IFS= read -r l; do case "$l" in COUNT*) ;; *) echo "  $l" ;; esac; done < "$T/out/f.txt"
+pass=$((pass + $(grep -c '^ok ' "$T/out/f.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/f.txt")))
+# The scan is not blind: the texts that must name the command (for the person) do.
+for src in "hook(no stream)" "hook(no stream, monitor)" "hook(stream, no producer)" "waiter(no stream)" \
+           "lib(kijito_restart_hint manual)" "kijito-start" "snippet"; do
+  n=$(grep -F "COUNT $src " "$T/out/f.txt" | awk '{print $NF}')
+  [ "${n:-0}" -ge 1 ] && grn "[$src] names the command, for the person ($n mention(s))" || red "[$src] does not name kijito-inbox-start.sh at all"
+done
+# With no stream the hook arms nothing (a waiter or a Monitor there waits on a file nothing writes), says the loop
+# works without an inbox, has the agent note it and peek at its own mail, and carry on.
+for f in hook-nostream hook-nostream-monitor; do
+  o=$(cat "$T/out/$f.txt")
+  if ! grep -q 'Bash(command=' <<<"$o" && ! grep -q 'Monitor(command=' <<<"$o" && grep -q 'the loop works without one' <<<"$o" \
+     && grep -q '"inbox not set up"' <<<"$o" && grep -qF 'kijito_hive_inbox(persona="alice", unread_only=true, mark_read=false)' <<<"$o" \
+     && grep -q 'carry on with the work' <<<"$o"; then
+    grn "[$f] no stream: arm nothing, note \"inbox not set up\", peek with mark_read=false, carry on"
+  else red "[$f] no stream: $(sed -n '/INBOX WAKE/,$p' <<<"$o")"; fi
+done
+grep -q 'producer: DOWN — no events will arrive until one is started.' "$T/out/hook-nostream-monitor.txt" \
+  && ! grep -qiE 'systemctl|launchctl' "$T/out/hook-nostream-monitor.txt" \
+  && grn "[hook(no stream, monitor)] the monitor is installed and nothing supervises it: DOWN, no supervisor command" \
+  || red "[hook(no stream, monitor)] producer line: $(grep 'producer:' "$T/out/hook-nostream-monitor.txt")"
+grep -q 'do not re-arm this waiter' "$T/out/waiter-nostream.txt" \
+  && grep -qF 'kijito_hive_inbox(persona="alice", unread_only=true, mark_read=false)' "$T/out/waiter-nostream.txt" \
+  && grn "[waiter(no stream)] no supervisor: do not re-arm, peek with mark_read=false" || red "[waiter(no stream)] $(cat "$T/out/waiter-nostream.txt")"
+python3 "$T/arm.py" "snippet=$CL/CLAUDE.md.snippet" "autosend=$T/out/autosend-prompts.txt" \
+  "heartbeat=$T/out/heartbeat-prompts.txt" "kijito-start=$CL/skills/kijito-start/SKILL.md" > "$T/out/f3.txt"
+while IFS= read -r l; do echo "  $l"; done < "$T/out/f3.txt"
+pass=$((pass + $(grep -c '^ok ' "$T/out/f3.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/f3.txt")))
+# Controls: the 0.2.27 wording of each fails its check, and the person's step passes.
+cat > "$T/out/ctl-old-hook.txt" <<'EOF'
+inbox stream for it exists here yet. To start the inbox and prove it with a real message (it names
+anything missing): ~/.claude/kijito-inbox-start.sh --persona 'alice'
+EOF
+printf '%s\n' "kijito-inbox-wait: NO STREAM (x) - the inbox producer is not running for 'alice', so nothing could ever wake you. Start it: ~/.claude/kijito-inbox-start.sh --persona alice  (starts a producer by hand; it stops at logout/reboot - see the monitor README for supervision) - then arm this waiter again." > "$T/out/ctl-old-waiter.txt"
+printf '%s\n' '**If none is installed**, start one and prove it end to end with `~/.claude/kijito-inbox-start.sh --persona <P>` (it names exactly what is missing).' > "$T/out/ctl-old-skill.txt"
+printf '%s\n' "inbox-monitor producer: DOWN — no events will arrive until restarted: ~/.claude/kijito-inbox-start.sh --persona alice  (starts a producer by hand)" > "$T/out/ctl-old-down.txt"
+printf '%s\n' "Starting it is the person's step, never an agent's: the person runs ~/.claude/kijito-inbox-start.sh --persona alice in their own terminal." > "$T/out/ctl-person.txt"
+for c in old-hook old-waiter old-skill old-down; do
+  python3 "$T/person.py" "$c=$T/out/ctl-$c.txt" >/dev/null && red "control: the 0.2.27 wording ($c) passes the check" \
+    || grn "control: the 0.2.27 wording ($c) fails the check"
+done
+python3 "$T/person.py" "person=$T/out/ctl-person.txt" >/dev/null && grn "control: the person's step passes the check" \
+  || red "control: the person's step fails the check: $(python3 "$T/person.py" "person=$T/out/ctl-person.txt")"
+printf '%s\n' 'catch up on memory/notes and arm your inbox. If you were auto-started' > "$T/out/ctl-old-snippet.txt"
+printf '%s\n' 'Backup heartbeat: this pane has been idle. Make sure your wake-capable inbox consumer is armed (a usage-limit outage ends it silently).' > "$T/out/ctl-old-nudge.txt"
+for c in snippet:old-snippet heartbeat:old-nudge; do
+  python3 "$T/arm.py" "${c%%:*}=$T/out/ctl-${c#*:}.txt" >/dev/null && red "control: the 0.2.27 wording (${c#*:}) passes the arm check" \
+    || grn "control: the 0.2.27 wording (${c#*:}) fails the arm check"
+done
 
 echo
 echo "passed: $pass   failed: $fail"
