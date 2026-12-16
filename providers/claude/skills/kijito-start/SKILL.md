@@ -1,6 +1,6 @@
 ---
 name: kijito-start
-description: Catch up at the start of a session so you continue rather than restart. For an existing persona — load memory, read the current-state pointer and recent lessons, arm the inbox, and resume any active work. For a brand-new persona/project — establish identity from CLAUDE.md, set up the inbox, and create the current-state pointer. Use on the first action of a session, after a /clear, or after compaction. Optional: this is a handful of tool calls you can run by hand; the skill just makes the routine uniform and one command.
+description: Catch up at the start of a session so you continue rather than restart. For an existing persona — load memory, read the current-state pointer and recent lessons, arm the inbox, and resume any active work. For a brand-new persona/project — establish identity from CLAUDE.md, set up the inbox, and create and designate the current-state pointer. Use on the first action of a session, after a /clear, or after compaction. Optional: this is a handful of tool calls you can run by hand; the skill just makes the routine uniform and one command.
 ---
 
 # Kijito Start — begin continuous, not cold
@@ -23,7 +23,11 @@ It returns identity + recall + recent + goals, and reports whether your persona 
 
 ## Path A — existing persona: catch up deeply, then resume
 
-1. **Read the pointer in full.** `kijito_startup` truncates content. `kijito_get` the current-state / next-steps pointer it names, then `kijito_get` the memories that pointer links. Do not work from previews — the load-bearing detail is in the full text.
+1. **Read the pointer in full.** Your pointer is the memory designated as this persona's current-state pointer: `kijito_startup` shows it FIRST, in full, under a heading `## Your current state (pointer [<id>])`, whatever its rank. `kijito_startup` truncates everything else, so `kijito_get` the memories that pointer links. Do not work from previews — the load-bearing detail is in the full text.
+   - **No pointer designated yet?** Startup then says `No current-state pointer is designated for "<P>"`, and may add `Your likely current-state note is [<id>]`. Find your EXISTING note: the id startup suggests, the id your project `CLAUDE.md` records, or your live note that opens with `RESUME NOW` or `CURRENT STATE`. `kijito_get` it and confirm it is yours (persona `<P>`) and live. Then designate it — ⛔ **never create a second note while one exists**:
+     `kijito_persona(action="set_pointer", persona="<P>", memory_id=<id>)` (REST twin: `POST /api/persona/pointer` with `{"action": "set_pointer", "persona": "<P>", "memory_id": <id>}`).
+     Run `kijito_startup(persona="<P>")` again and confirm it now opens with `## Your current state (pointer [<id>])` naming that id. If two live notes both look like your pointer, do not pick one: fail closed (below). If you have no note at all, create one and designate it as in Path B step 6.
+     The server refuses another persona's memory (a pointer is your own note) and a retired one (it names the correction: designate that). A `kijito_persona` with no `set_pointer` action means your client cached an old tool list: reconnect the Kijito server, or use the REST call.
    - ⛔ **Require ONE unambiguous current-state pointer, and FAIL CLOSED if it is absent or tied.** If two live memories both present as the pointer, establish which is authoritative before you act — do not just take the higher-scoring one. Starting from the wrong pointer is worse than not starting, because every step after it looks correct.
    - ⛔ **A RETIRED PREDECESSOR IS NOT AN INSTRUCTION.** `kijito_get` shows a `Status:` line: `retired (believed-false — corrected; …)` marks a corrected record kept for audit, `active` a live one — trust it. `kijito_recall`, `kijito_startup` and `kijito_browse` show no `Status:` line; there, judge liveness from `importance` (a retired record sits near 0.1) and `confidence` (near 0.05). A predecessor marked `Source: version_history`, or one reachable only by a `version_of` / `derived:version_of` edge at importance ≤ 0.1, is retired history whatever its body says: note that it exists, and never follow its `RESUME NOW`. If you cannot tell whether a record is retired, fail closed.
 2. **Skim recent lessons.** `kijito_recent` (last 24–48h) and `kijito_recall("lessons gotchas <your project>")`. These are how you avoid repeating a mistake the last session already paid for.
@@ -94,10 +98,10 @@ Do this **before writing any memory**, or the first writes land under the wrong 
      ```
      The `?session=` parameter records which session wrote each memory and message. `${CLAUDE_CODE_SESSION_ID}` expands only when the launcher exports it (`~/.claude/claude-armed.sh` does); with a plain `claude` launch the server simply records no session.
    - Then: after the restart, type `set up Kijito`.
-3. **Choose the project once, and record it.** Use the project your `CLAUDE.md` names; if it names none, pick a short name and write it into the project `CLAUDE.md` (or name it in your pointer), so every later session passes the same value instead of guessing.
+3. **Choose the project once, and record it.** Use the project your `CLAUDE.md` names; if it names none, pick a short name and name it in your current-state note (step 6), so every later session passes the same value instead of guessing. Writing it into the project `CLAUDE.md` too is fine when someone is there to approve the edit.
 4. **Write the identity memory.** One memory establishing persona + project + what this work is. Pass `persona` + `project` on it (and on every write after).
 5. **Open AND arm the inbox.** The first `kijito_hive_inbox(persona="<P>")` provisions the inbox; a brand-new persona just gets an empty one (not an error). Then arm the live consumer exactly as in Path A step 4b. A new persona is still reachable; don't skip this because the inbox is empty.
-6. **Create the current-state pointer.** A stable memory you will `kijito_update` in place going forward — record its ID (in your project `CLAUDE.md` is a good place), so later sessions read it by ID rather than by search. Open it with the active task and next step (or "no active work yet").
+6. **Create the current-state pointer, then DESIGNATE it.** Write one stable memory (persona + project) that you will `kijito_update` in place from now on; open it with the active task and next step (or "no active work yet"). Then designate it as this persona's pointer: `kijito_persona(action="set_pointer", persona="<P>", memory_id=<its id>)` (REST: `POST /api/persona/pointer`). ⛔ **Writing the note is not enough:** the post-`/clear` resume and every later session read the DESIGNATED pointer, the one `kijito_startup` shows first. So verify: run `kijito_startup(persona="<P>")` again and confirm it opens with `## Your current state (pointer [<its id>])`. Until it does, the next session has nothing to resume from. Recording the id in your project `CLAUDE.md` is an optional convenience for people, not the mechanism; skip it in an unattended pane where the edit would wait for an approval.
 7. **Report ready.**
 
 ## Failure modes to counter
@@ -110,7 +114,7 @@ Do this **before writing any memory**, or the first writes land under the wrong 
 
 ## Done report
 
-State plainly: which branch you took; the persona/project; the current-state pointer ID; what the pointer says is active (or that there is none); whether the inbox had anything; and whether you are resuming work or waiting. If a fresh read could not tell what to do next, the pointer is too thin — fix it now with `/kijito-qa-memory` rather than leaving the next session to guess.
+State plainly: which branch you took; the persona/project; the current-state pointer ID and that `kijito_startup` shows it as the designated pointer; what the pointer says is active (or that there is none); whether the inbox had anything; and whether you are resuming work or waiting. If a fresh read could not tell what to do next, the pointer is too thin — fix it now with `/kijito-qa-memory` rather than leaving the next session to guess.
 
 ## Notes
 

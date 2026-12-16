@@ -26,7 +26,7 @@ under [Install](#install).
 | Armed-pane autonomy (`claude-armed.sh`, `arm-session.sh`, `session-autosend.sh`) | An armed tmux pane sends itself a first prompt and continues preloaded work. Arming is per pane, so one pane can run unattended while you drive another. | Optional |
 | Self-clear loop (`self-clear.sh`, `lifecycle-lib.sh`, `kijito-qa-pass.sh`) | At about 60% of the measured context window, the session curates memory, confirms a fresh session can resume, runs `/clear`, then catches up again and continues. Gated so it will not clear with unsaved work. Needs the CLAUDE.md snippet (see [The CLAUDE.md snippet](#the-claudemd-snippet)). | Optional (see note) |
 | Inbox waiter (`kijito-inbox-wait.py`) | The session's inbox consumer: run with Bash `run_in_background`, it waits (with no time limit) for the next event on the persona's stream, wakes the session by exiting, and is re-armed after each wake. Holds back network blips. | Yes (inbox) |
-| `kijito-start` skill | The active, thorough version of session catch-up: load memory, read the current-state pointer and recent lessons, arm the inbox, and resume active work — or, for a new persona, set up identity and the pointer. | Yes |
+| `kijito-start` skill | The active, thorough version of session catch-up: load memory, read the current-state pointer and recent lessons, arm the inbox, and resume active work — or, for a new persona, set up identity and create the pointer. Either way it makes sure the pointer is designated (`kijito_persona` set_pointer), so `kijito_startup` shows it first. | Yes |
 | `kijito-qa-memory` skill | Memory curation that requires writing the new memories (not only fixing existing ones), then uses a fresh subagent to confirm a cold start can reconstruct the work. | Yes |
 | `kijito-recall` skill | How to recall well when a question needs several facts: split it into sub-queries, keep the context budget fixed, and say so when memory does not hold the answer. | Yes |
 
@@ -380,7 +380,9 @@ heartbeat's nudge and the status line's yellow all mean that 60%.
 A pane clears itself only after both steps:
 
 1. `/kijito-qa-memory` curates memory, writes a current-state note that begins with `RESUME NOW:`,
-   and confirms with a fresh subagent that a cold start can resume. It records a pass token.
+   makes sure that note is the persona's designated pointer (`kijito_persona(action="set_pointer", …)`,
+   so `kijito_startup` shows it first, in full), and confirms with a fresh subagent that a cold start can
+   resume. It records a pass token.
 2. `self-clear.sh` checks that the kill switch is off, the pane is armed, it is not a subagent, it is
    in tmux (or wtmux), the target pane is alive, and the pass token is **fresh**.
 

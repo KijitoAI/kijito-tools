@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Do the skills DESIGNATE the current-state note as the persona's pointer, and check that it took?
+#
+# WHY THIS EXISTS. The post-/clear resume and both skills fail closed without ONE current-state pointer
+# that kijito_startup names. Kijito designates it per persona (MCP kijito_persona(action="set_pointer",
+# persona=..., memory_id=...), REST POST /api/persona/pointer), and kijito_startup then shows that memory
+# FIRST, in full, under "## Your current state (pointer [<id>])". The skills only said "record its ID in
+# your project CLAUDE.md": nothing designated the note, so a new persona's first self-clear could land in
+# a session that had no pointer to resume from (eval 2026-12-16, stall 3).
+#
+# What must hold (the skills are prose, so the CLAUSES are checked, not the wording):
+#   kijito-start Path B   creates the note, designates it with set_pointer, and verifies startup names it;
+#   kijito-start Path A   handles a persona whose note exists but is not designated: designate the
+#                         EXISTING note, never create a second one, then verify;
+#   kijito-qa-memory      Phase 3 designates (or confirms) and verifies before Phase 4; the cold boot
+#                         fails when startup shows no designated pointer;
+#   both                  name the call in the engine's own shape (action/persona/memory_id) and its REST
+#                         twin; the project CLAUDE.md is a secondary convenience, never the mechanism.
+#
+#   bash tests/pointer_designation_test.sh
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SK="$REPO/providers/claude/skills"
+pass=0; fail=0
+red() { printf "  FAIL  %s\n" "$1"; fail=$((fail+1)); }
+grn() { printf "  ok    %s\n" "$1"; pass=$((pass+1)); }
+
+# section <file> <heading-start> -> the text from that "## " heading to the next "## " heading
+section() { awk -v h="$2" 'index($0, h) == 1 { on = 1; print; next } on && /^## / { exit } on { print }' "$1"; }
+
+CALL='kijito_persona\(action="set_pointer", persona="<P>", memory_id=<[a-z ]*id>\)'
+REST='POST /api/persona/pointer'
+HEAD='## Your current state \(pointer \[<[a-z ]*id>\]\)'
+
+# Every check is "this text matches these patterns (all of them)". Run once on an empty document first:
+# a pattern that matches nothing-at-all can never fail, so it would bless any skill.
+check() {  # label, text, patterns...
+  local label="$1" text="$2" pat miss=""; shift 2
+  for pat in "$@"; do grep -Eqi -- "$pat" <<<"$text" || miss="$miss [$pat]"; done
+  if [ -z "$miss" ]; then grn "$label"; else red "$label — missing:$miss"; fi
+}
+echo "selftest: every pattern rejects an empty document"
+for pat in "$CALL" "$REST" "$HEAD" 'never (create|write) a second' 'No current-state pointer is designated' \
+           'optional convenience' 'Do not start Phase 4' 'FAIL the boot if startup says'; do
+  grep -Eqi -- "$pat" /dev/null && red "VACUOUS: '$pat' matches an empty document" || grn "non-vacuous: $pat"
+done
+
+START="$SK/kijito-start/SKILL.md"; QA="$SK/kijito-qa-memory/SKILL.md"
+B=$(section "$START" '## Path B'); A=$(section "$START" '## Path A')
+P3=$(section "$QA" '## Phase 3'); P4=$(section "$QA" '## Phase 4')
+[ -n "$B" ] && [ -n "$A" ] && [ -n "$P3" ] && [ -n "$P4" ] && grn "fixture: the four sections were found" \
+  || red "fixture: a section heading moved (A=${#A} B=${#B} P3=${#P3} P4=${#P4} chars)"
+
+echo "kijito-start, Path B (new persona):"
+check "creates the note, designates it with set_pointer (MCP and REST), and verifies startup names it" "$B" \
+  "Create the current-state pointer, then DESIGNATE it" "$CALL" "$REST" "$HEAD" 'run `kijito_startup\(persona="<P>"\)` again'
+check "the project CLAUDE.md is only an optional convenience, skipped where the edit would wait for approval" "$B" \
+  'CLAUDE\.md` is an optional convenience' 'not the mechanism' 'unattended pane'
+
+echo "kijito-start, Path A (existing persona, note not designated):"
+check "recognises an undesignated persona by startup's own words, finds the EXISTING note, designates it" "$A" \
+  'No current-state pointer is designated for "<P>"' 'Your likely current-state note is \[<id>\]' \
+  'never create a second note while one exists' "$CALL" "$REST"
+check "verifies the designation and fails closed on two candidate notes" "$A" \
+  'confirm it now opens with `## Your current state \(pointer \[<id>\]\)`' 'fail closed'
+check "names the server's refusals and the stale-tool-list case" "$A" \
+  "another persona's memory" 'retired one' 'cached an old tool list'
+grep -q 'record its ID (in your project `CLAUDE.md` is a good place)' "$START" \
+  && red "kijito-start still makes the CLAUDE.md record the way the pointer is found" || grn "CLAUDE.md is no longer the pointer mechanism"
+
+echo "kijito-qa-memory:"
+check "Phase 3: designate (never a second note), create+designate when none exists, verify before Phase 4" "$P3" \
+  'DESIGNATED, not just written' 'never write a second one' "$CALL" "$REST" \
+  'CREATE one as a stable memory, then designate it' "$HEAD" 'Do not start Phase 4 until it does' 'optional convenience'
+check "Phase 3: kijito_update keeps the designation and kijito_correct moves it" "$P3" \
+  '`kijito_update` keeps the designation' 'moves it to the correction'
+check "Phase 4: the cold boot fails when startup shows no designated pointer" "$P4" \
+  'FAIL the boot if startup says instead that no current-state pointer is designated' \
+  "## Your current state \\(pointer \\[<id>\\]\\)"
+grep -q 'CREATE one as a stable memory and record its ID' "$QA" \
+  && red "kijito-qa-memory still treats recording the ID as creating the pointer" || grn "recording an ID no longer stands in for designating"
+
+echo "the call matches the engine's API shape:"
+for f in "$START" "$QA"; do
+  n=$(grep -Eo 'kijito_persona\(action="set_pointer", persona="[^"]+", memory_id=[^)]+\)' "$f" | wc -l | tr -d ' ')
+  r=$(grep -Eo '\{"action": "set_pointer", "persona": "[^"]+", "memory_id": [^}]+\}' "$f" | wc -l | tr -d ' ')
+  [ "$n" -ge 1 ] && [ "$r" -ge 1 ] && grn "$(basename "$(dirname "$f")"): $n MCP call(s) with action/persona/memory_id, $r REST body(ies) with the same keys" \
+    || red "$(basename "$(dirname "$f")"): MCP calls=$n REST bodies=$r"
+done
+grep -q 'designate' "$REPO/providers/claude/CLAUDE.md.snippet" && grn "the snippet says the pointer is designated" || red "the snippet does not mention designating the pointer"
+
+echo
+echo "passed: $pass   failed: $fail"
+[ "$fail" -eq 0 ]

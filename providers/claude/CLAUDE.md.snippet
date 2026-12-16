@@ -27,7 +27,8 @@ Self-clear runs ONLY on an ARMED pane (launch `~/.claude/claude-armed.sh`, or wh
 they take the pane back; plain `claude` is human-managed and CANNOT self-clear). The recycle target is **about 60% of the measured window** (myctx.sh; the
 status line turns yellow there): when armed AND your measured context is at about 60% or more AND you're
 at a safe stopping point: (1) run `/kijito-qa-memory` (curate — CREATE what's missing AND correct what's
-stale — preload the `RESUME NOW:` pointer, cold-boot-verify a fresh agent can resume, record the pass
+stale — preload the `RESUME NOW:` pointer and designate it (`kijito_persona` set_pointer), cold-boot-verify
+a fresh agent can resume, record the pass
 token); (2) ONLY THEN run `~/.claude/self-clear.sh` as your FINAL action. After `/clear`, SessionStart
 re-catches-up and resumes. If the work is DONE, mark the pointer COMPLETE (no `RESUME NOW`) so the loop
 stops, and run `~/.claude/arm-session.sh done` so the backup heartbeat stops nudging the idle pane (it
