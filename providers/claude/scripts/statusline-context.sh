@@ -13,6 +13,8 @@
 # 200k session it reported 15% at 150k tokens, and the recycle target was never reached before
 # auto-compact. The status line is the one place Claude Code hands the window to a script, so it writes
 # it to $KIJITO_LC_DIR/ctx-window.<session_id> (only when it changed) and myctx.sh reads it from there.
+# And the figure, measured only, in $KIJITO_LC_DIR/ctx-used.<session_id> ("<used> <window>"), which
+# recycle-hint.sh reads to tell an armed pane once that it passed the recycle target.
 input=$(cat)
 
 model=$(printf '%s' "$input" | jq -r '.model.display_name // "Claude"')
@@ -45,6 +47,7 @@ case "$win"  in *[!0-9]*) win="" ;; esac
 
 # Record the window for myctx.sh (see the header). The id becomes part of a file name, so only a plain
 # id is accepted, and the file is rewritten only when the value changes (the status line runs often).
+_sl_sid=""
 if [ -n "$win" ]; then
   _sl_sid=$(printf '%s' "$input" | jq -r '.session_id // empty')
   case "$_sl_sid" in ''|*[!A-Za-z0-9_-]*) _sl_sid="" ;; esac
@@ -53,8 +56,10 @@ if [ -n "$win" ]; then
     _sl_rec="$_sl_lc/ctx-window.$_sl_sid"
     if [ "$(cat "$_sl_rec" 2>/dev/null)" != "$win" ]; then
       if [ ! -e "$_sl_rec" ]; then
-        # A new session: drop records nobody has refreshed for a week (a live session rewrites its own).
-        find "$_sl_lc" -maxdepth 1 -name 'ctx-window.*' -mtime +7 -exec rm -f {} + 2>/dev/null
+        # A new session: drop records nobody has refreshed for a week (a live session rewrites its own):
+        # the window, the figure below, and recycle-hint.sh's once-per-crossing marker.
+        find "$_sl_lc" -maxdepth 1 \( -name 'ctx-window.*' -o -name 'ctx-used.*' -o -name 'ctx-hinted.*' \) \
+          -mtime +7 -exec rm -f {} + 2>/dev/null
       fi
       mkdir -p "$_sl_lc" 2>/dev/null && printf '%s\n' "$win" > "$_sl_rec.$$" 2>/dev/null \
         && mv -f "$_sl_rec.$$" "$_sl_rec" 2>/dev/null
@@ -70,6 +75,20 @@ if [ -z "$used" ]; then
     used=$(jq -s 'map(select(.type=="assistant" and .message.usage != null) | .message.usage) | last // {}
                   | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)' \
           "$tp" 2>/dev/null)
+  fi
+fi
+# ⛔ RECORD THE FIGURE TOO, MEASURED ONLY. recycle-hint.sh (a PostToolUse hook) reads it to tell an armed pane,
+# once, that it has passed the recycle target, so the agent is not left to remember to measure. It is written
+# only when Claude Code passed the window (never the assumed 1M below) and the ledger had a real count: a hint
+# from an assumed window would be the guessed figure this file exists to keep out. Same rules as the window
+# record: a plain session id only, rewritten only when the figure changes.
+if [ -n "$win" ] && [ -n "$_sl_sid" ] && [ "${used:-0}" -gt 0 ] 2>/dev/null; then
+  _sl_used="$_sl_lc/ctx-used.$_sl_sid"
+  _sl_old=""; [ -r "$_sl_used" ] && IFS= read -r _sl_old < "$_sl_used"
+  if [ "$_sl_old" != "$used $win" ]; then
+    mkdir -p "$_sl_lc" 2>/dev/null && printf '%s %s\n' "$used" "$win" > "$_sl_used.$$" 2>/dev/null \
+      && mv -f "$_sl_used.$$" "$_sl_used" 2>/dev/null
+    rm -f "$_sl_used.$$" 2>/dev/null
   fi
 fi
 [ -z "$used" ] && used=0

@@ -19,12 +19,14 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT INT TERM
 
 echo "the number, in every place that states it:"
 grep -q 'about 60% of the measured window' "$SNIP" && grn "the snippet: about 60% of the measured window" || red "the snippet does not say about 60%"
-for f in "$SNIP" "$REPO/README.md" "$SD/heartbeat-watchdog.sh" "$SD/statusline-context.sh" "$REPO/providers/claude/install.sh"; do
+for f in "$SNIP" "$REPO/README.md" "$SD/heartbeat-watchdog.sh" "$SD/statusline-context.sh" "$SD/recycle-hint.sh" "$REPO/providers/claude/install.sh"; do
   rel=${f#"$REPO/"}
   if grep -qE '75-80|75–80|refresh-before-70|of 1M`' "$f"; then red "$rel still states another target: $(grep -nE '75-80|75–80|refresh-before-70|of 1M`' "$f" | head -1)"
   else grn "$rel states no other target"; fi
 done
 grep -q 'self-clear target of about 60% of your window' "$SD/heartbeat-watchdog.sh" && grn "the heartbeat nudge names about 60%" || red "the heartbeat nudge has no number"
+grep -q '^TARGET=60 ' "$SD/recycle-hint.sh" && grep -q 'self-clear target of about 60%' "$SD/recycle-hint.sh" \
+  && grn "the recycle hint acts at 60% and says about 60%" || red "the recycle hint states another target"
 grep -q 'about 60% of the measured' "$REPO/README.md" && grn "the README names about 60% of the measured window" || red "the README has no number"
 grep -q 'about 60% of the measured context window' "$REPO/providers/claude/install.sh" && grn "the installer names it where it mentions the loop" || red "the installer has no number"
 

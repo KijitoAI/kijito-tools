@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **An armed pane is told when its measured context passes the recycle target.** Measuring was the agent's
+  job alone: the snippet's "When to measure" rule was all that stood between an agent and running past about
+  60% into a compaction (fourth cold eval, stall 3), and the status line computed the figure but only the
+  person saw it. The status line now also records it (`~/.claude/.lifecycle/ctx-used.<session id>`, only when
+  Claude Code passed it the window, so never over an assumed one), and a new PostToolUse hook,
+  `recycle-hint.sh`, reads it after each tool call. On an armed pane's own session, the first tool call that
+  finds the figure at or past the target adds one line of context: measure with `~/.claude/myctx.sh` and, at
+  the next clean boundary, run the memory pass and then `self-clear.sh`. Once per crossing (a marker, made
+  atomically, since parallel tool calls run the hook at the same time; removed when a compaction brings the
+  figure back under the target). Silent and exit 0 everywhere else: an unarmed pane, a headless `claude -p` or
+  a subagent in the pane, the kill switch, no measured figure, input it cannot read. The installer merges it
+  into `hooks.PostToolUse` like the SessionStart hooks (backup, `jq`, idempotent, your own hooks kept).
+  `tests/recycle_hint_test.sh` runs it under a real pane of a private tmux server.
+
 ## 0.2.28
 
 - **The post-publish README check waits for the registry.** npm accepts a publish minutes before its CDN

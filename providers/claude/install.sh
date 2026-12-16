@@ -92,7 +92,7 @@ if [ -f "$PROVIDER_ROOT/CLAUDE.md.snippet" ]; then
   echo "✓ doctrine snippet → $DEST/kijito-tools.CLAUDE.md.snippet"
 fi
 
-# 3) settings.json — merge statusLine / totalTokensReminder / env / SessionStart hook (idempotent)
+# 3) settings.json — merge statusLine / totalTokensReminder / env / SessionStart + PostToolUse hooks (idempotent)
 #
 # ⚠️ MODE IS PART OF THE CONTRACT, NOT A DETAIL. This file's `env` block is where a
 # KIJITO_API_TOKEN lives — a bearer token for the whole account's memory graph — so it must be
@@ -158,6 +158,11 @@ fi
 # person and to the agent) when no Kijito MCP server is configured, and prints nothing otherwise.
 HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" --arg kc "bash $DEST/kijito-connector-check.sh" \
   '{matcher:"startup|clear|compact", hooks:[{type:"command", command:$cmd}, {type:"command", command:$kc}]}')
+# One PostToolUse group: recycle-hint.sh, which tells an ARMED pane once per crossing that the status line measured
+# its context past the recycle target. Silent everywhere else; after a tool call it reads one small file at most
+# before it stops. The timeout keeps a host whose process table answers slowly from holding a tool call.
+PTU_HOOK=$(jq -n --arg cmd "bash $DEST/recycle-hint.sh" \
+  '{matcher:"*", hooks:[{type:"command", command:$cmd, timeout:10}]}')
 # --allow-loop: the loop's own rules, appended to permissions.allow after whatever is there already (order
 # kept, nothing removed, no duplicates, so a re-run adds nothing). Without the flag $loop is empty and
 # the permissions block is not touched at all.
@@ -184,7 +189,7 @@ case "$SL_OLD" in
 esac
 SL_KEEP=false
 [ -n "$SL_OLD" ] && [ "$SL_OURS" = 0 ] && [ "$STATUSLINE_FORCE" = 0 ] && SL_KEEP=true
-jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
+jq --arg home "$DEST" --argjson hook "$HOOK" --argjson ptu "$PTU_HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
   .statusLine = (if $keepsl then .statusLine
                  else {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0} end)
   | .totalTokensReminder = (.totalTokensReminder // "countdown")
@@ -194,6 +199,10 @@ jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" --argjs
       ((.hooks.SessionStart // [])
         | map(select([ (.hooks[]?.command // "") ] | any(test("session-catchup-hint|kijito-connector-check")) | not)))
       + [$hook] )
+  | .hooks.PostToolUse = (
+      ((.hooks.PostToolUse // [])
+        | map(select([ (.hooks[]?.command // "") ] | any(test("recycle-hint")) | not)))
+      + [$ptu] )
   | if ($loop | length) > 0 then
       .permissions = (.permissions // {})
       | .permissions.allow = ((.permissions.allow // []) as $a | $a + ($loop - $a))
@@ -227,7 +236,9 @@ if [ "$FRESH" = 1 ]; then
 else
   echo "✓ settings.json merged, mode 0600 (backup: $BAK)"
 fi
-echo "  (it sets the status line unless you have your own, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
+echo "  (it sets the status line unless you have your own, the SessionStart hooks, a PostToolUse hook that tells an"
+echo "  armed pane once when its measured context passes the recycle target, totalTokensReminder \"countdown\" if you"
+echo "  had none, and KIJITO_AUTOCATCHUP_DELAY)"
 _sl_show=$(printf '%s' "$SL_OLD" | head -c 120)
 if [ "$SL_KEEP" = true ]; then
   echo "→ Kept your own status line ($_sl_show)."

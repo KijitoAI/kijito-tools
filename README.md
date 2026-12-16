@@ -26,6 +26,7 @@ guide is https://kijito.ai/docs/self-clearing.
 | Connector check (`kijito-connector-check.sh`, a SessionStart hook) | When no Kijito MCP server is configured for Claude Code, shows you the command that connects it. Silent otherwise. | No |
 | Armed-pane autonomy (`claude-armed.sh`, `arm-session.sh`, `session-autosend.sh`) | An armed tmux pane sends itself a first prompt and continues preloaded work. Arming is per pane, so one pane can run unattended while you drive another. | Optional |
 | Self-clear loop (`self-clear.sh`, `lifecycle-lib.sh`, `kijito-qa-pass.sh`) | At about 60% of the measured context window, the session curates memory, confirms a fresh session can resume, runs `/clear`, then catches up again and continues. Gated so it will not clear with unsaved work. Needs the CLAUDE.md snippet (see [The CLAUDE.md snippet](#the-claudemd-snippet)). | Optional (see note) |
+| Recycle hint (`recycle-hint.sh`, a PostToolUse hook) | On an armed pane, once the status line has measured the context past the recycle target, tells the agent once (per crossing) to measure with `myctx.sh` and, at the next clean boundary, run the memory pass and self-clear. Silent everywhere else. | No |
 | Inbox waiter (`kijito-inbox-wait.py`) | The session's inbox consumer: run with Bash `run_in_background`, it waits (with no time limit) for the next event on the persona's stream, wakes the session by exiting, and is re-armed after each wake. Holds back network blips. | Yes (inbox) |
 | `kijito-start` skill | The active, thorough version of session catch-up: load memory, read the current-state pointer and recent lessons, arm the inbox where one is set up, and resume active work — or, for a new persona, set up identity and create the pointer. Either way it makes sure the pointer is designated (`kijito_persona` set_pointer), so `kijito_startup` shows it in full under `## Your current state (pointer [<id>])`. | Yes |
 | `kijito-qa-memory` skill | Memory curation that requires writing the new memories (not only fixing existing ones), then uses a fresh subagent to confirm a cold start can reconstruct the work. | Yes |
@@ -46,7 +47,10 @@ The context figure is green below 60%, yellow from 60% (the recycle target: recy
 stopping point) and red from 70% (past it). The window is the one Claude Code passes the status line
 (`context_window.context_window_size`). The status line also records it for the session, in
 `~/.claude/.lifecycle/ctx-window.<session id>`, because that is where `myctx.sh` reads it: the
-transcript `myctx.sh` reads holds token counts but not the window size. Without that record (no
+transcript `myctx.sh` reads holds token counts but not the window size. It also records the figure itself,
+`<used tokens> <window>` in `~/.claude/.lifecycle/ctx-used.<session id>`, but only when Claude Code passed it
+the window, so never over an assumed one; the recycle hint (see [Self-clear gate](#self-clear-gate)) reads
+it. Without that record (no
 kijito-tools status line, or a headless `claude -p`), `myctx.sh` uses `CTX_WINDOW` if you set it, and
 otherwise assumes 1,000,000 tokens. It does not pass that off as a measurement: its output line then
 ends `[window ASSUMED, not measured: on a 200k window this is N%]`, and stderr says why nothing recorded
@@ -254,7 +258,8 @@ The helper's exit codes and output lines are documented in the monitor README.
 The Claude installer copies the scripts to `~/.claude/`, deploys the three skills to `~/.claude/skills/`,
 drops the CLAUDE.md doctrine snippet alongside them, and merges the keys it needs into `settings.json`:
 the status line (unless you have your own, which it keeps; `--statusline` replaces it), the
-SessionStart hooks (catch-up and connector check), `totalTokensReminder: "countdown"` (meant to put a
+SessionStart hooks (catch-up and connector check), the PostToolUse recycle hint (`recycle-hint.sh`, see
+[Self-clear gate](#self-clear-gate)), `totalTokensReminder: "countdown"` (meant to put a
 live count of the tokens left in the agent's context; only if you had no value of your own), and
 `KIJITO_AUTOCATCHUP_DELAY` in `env`. `totalTokensReminder` is not in Claude Code's public
 [settings reference](https://code.claude.com/docs/en/settings-reference), so it may do nothing on your
@@ -446,7 +451,19 @@ flag you pass through, or `/remote-control` mid-session) is not announced by the
 
 When to recycle is the agent's call, made from the CLAUDE.md snippet: at about 60% of the measured
 context window (`myctx.sh`), at a clean stopping point. One number everywhere: the snippet, the
-heartbeat's nudge and the status line's yellow all mean that 60%.
+heartbeat's nudge, the recycle hint and the status line's yellow all mean that 60%.
+
+The agent does not have to remember to measure on its own. On an armed pane, a PostToolUse hook
+(`recycle-hint.sh`, installed with the others) reads the figure the kijito-tools status line recorded, and
+after the first tool call that finds it at or past the target it adds one line to the agent's context: measure
+with `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and then `self-clear.sh`. Once
+per crossing: after a compaction brings the figure back under the target, the next crossing gets one line
+again. It says nothing on a pane nobody armed, to a headless `claude -p` or a subagent in the pane, with the
+kill switch on, or when no figure was measured (your own status line, or a Claude Code that does not pass the
+window to the status line); there it is the snippet's "When to measure" rule alone. It reads one small file
+after each tool call and stops, and the lifecycle log records each line it gives (`CTXHINT`). Why PostToolUse:
+the context fills while the agent works through tool calls, and an unattended pane submits almost no prompts
+while it works, so a prompt-time hook would speak only after the pane went idle.
 
 A pane clears itself only after both steps:
 
@@ -634,7 +651,9 @@ allowed.
   at about 60%, well before Claude Code compacts. On an armed pane the catch-up after the compaction (the
   SessionStart hook's text and the prompt it types) says so and tells the agent to measure now with
   `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and `self-clear.sh`. If it
-  keeps happening, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`.
+  keeps happening, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`, and whether the
+  recycle hint spoke before the compaction (`grep CTXHINT ~/.claude/.lifecycle/lifecycle.log`): it needs the
+  kijito-tools status line, which records the measured figure it reads.
 - **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
   there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with
   `--allow-loop`).
@@ -748,6 +767,7 @@ bash tests/pypi_launcher_cwd_test.sh         # pipx run --persona marks the fold
 bash tests/install_next_steps_test.sh        # the installer's Next: list has the loop's opt-in step
 bash tests/readme_accuracy_test.sh           # every variable the code reads is in the README, and the rest
 bash tests/armed_compact_test.sh             # a compaction on an armed pane says: measure now, then recycle
+bash tests/recycle_hint_test.sh              # past the target, an armed pane is told once to measure and recycle
 node --test providers/codex/wake-helper/kijito-wake-helper.test.mjs \
             providers/codex/wake-helper/integration.test.mjs  # codex wake helper
 node providers/codex/tools/refresh-manifest.mjs --check       # codex gated hashes are current

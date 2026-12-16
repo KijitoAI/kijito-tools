@@ -107,6 +107,7 @@ jobs:
           bash tests/arm_session_pane_test.sh
           bash tests/context_window_test.sh
           bash tests/armed_compact_test.sh
+          bash tests/recycle_hint_test.sh
       - name: heartbeat, inbox self-test and status-line suites
         run: |
           bash tests/heartbeat_nonce_test.sh
