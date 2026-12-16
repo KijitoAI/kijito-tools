@@ -355,6 +355,76 @@ lc_hook_owns_pane() {
   # "could not tell" - behave as before rather than silently stall an armed owner's loop.
   return 2
 }
+
+# ── IS THE CALLER THIS PANE'S OWN CLAUDE CODE SESSION? ───────────────────────────────────────────
+# lc_caller_session <pane> -> 0 the process running this is the Claude Code session that owns <pane> (a
+# claude among its ancestors whose tty is the pane's tty); sets LC_CALLER_CLAUDE_PID to that claude.
+#   1 it is NOT: a plain shell (no claude among its ancestors and no CLAUDECODE in its environment), a
+#     headless claude (-p/--print, or no tty), or a CLAUDECODE inherited from a session that is alive but
+#     is not an ancestor (a tmux server started from inside Claude Code hands its environment to every pane).
+#   2 COULD NOT TELL: a wtmux pane, no ps or tmux, a claude under its own pty (screen/script), or a
+#     CLAUDECODE whose session cannot be seen (a sandbox that hides the process tree). Callers behave as
+#     before on 2, so this can only ever add a refusal where the answer was measured.
+# ⚠️ WHY: `arm-session.sh off` typed into a SECOND pane's shell acted on that shell's own pane, printed
+# "AUTONOMY OFF (pane %1)" and exited 0 while the agent's pane stayed armed.
+# KIJITO_LC_TEST=1 answers 0 (the test-harness escape hatch, as in lc_pane_usable), with no claude pid.
+# shellcheck disable=SC2034  # read by the scripts that source this lib (arm-session.sh)
+LC_CALLER_CLAUDE_PID=""
+lc_caller_session() {
+  local pane=${1:-} p=$PPID i=0 found="" walked="" comm tty ptty tok cp
+  local -a argv=()
+  LC_CALLER_CLAUDE_PID=""
+  [ "${KIJITO_LC_TEST:-0}" = "1" ] && return 0
+  case "$pane" in ''|wtmux-*) return 2 ;; esac
+  command -v ps >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1 || return 2
+  while [ "$i" -lt 24 ]; do
+    case "$p" in ''|*[!0-9]*) break ;; esac
+    [ "$p" -gt 1 ] || { walked=1; break; }
+    comm=$(ps -o comm= -p "$p" 2>/dev/null) || break
+    _lc_argv "$p"
+    if [ "${comm##*/}" = claude ] || [ "${argv[0]##*/}" = claude ]; then found=$p; break; fi
+    case "${argv[0]##*/}" in
+      node|bun|bash|sh|zsh|python|python3)
+        case "${argv[1]:-}" in */claude|claude|*claude-code/cli*) found=$p; break ;; esac ;;
+    esac
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); i=$((i + 1))
+  done
+  if [ -n "$found" ]; then
+    for tok in "${argv[@]}"; do case "$tok" in -p|--print|--print=*) return 1 ;; esac; done
+    tty=$(ps -o tty= -p "$found" 2>/dev/null | tr -d ' ')
+    case "$tty" in ''|'?'|'??'|-) return 1 ;; esac
+    ptty=$(tmux display-message -p -t "$pane" '#{pane_tty}' 2>/dev/null)
+    [ -n "$ptty" ] || return 2
+    # shellcheck disable=SC2034  # read by the scripts that source this lib (arm-session.sh)
+    if [ "/dev/${tty#/dev/}" = "$ptty" ]; then LC_CALLER_CLAUDE_PID=$found; return 0; fi
+    return 2
+  fi
+  [ -n "$walked" ] || return 2
+  if [ "${CLAUDECODE:-}" = "1" ]; then
+    cp=${CLAUDE_PID:-}
+    case "$cp" in ''|*[!0-9]*) return 2 ;; esac
+    ps -o comm= -p "$cp" >/dev/null 2>&1 && return 1     # alive and visible, yet not our ancestor: inherited
+    return 2
+  fi
+  return 1
+}
+
+# lc_armed_panes -> one line per pane whose arm marker validates on the live multiplexer and that is not
+# disarmed: "<pane> <session:window.pane> <command>". Only marker-armed panes: a pane armed solely through
+# KIJITO_AUTOCATCHUP=1 in settings.json has no marker to find (claude-armed.sh always writes one).
+lc_armed_panes() {
+  local f p where
+  for f in "$KIJITO_LC_DIR"/arm.*; do
+    [ -f "$f" ] || continue
+    p=${f##*/arm.}
+    lc_marker_armed "$p" || continue
+    lc_disarmed "$p" && continue
+    where=""
+    _lc_wt_valid "$p" || where=$(tmux display-message -p -t "$p" '#{session_name}:#{window_index}.#{pane_index} #{pane_current_command}' 2>/dev/null)
+    printf '%s %s\n' "$p" "${where:-?}"
+  done
+}
+
 # _lc_argv <pid> -> sets the array argv to that process's arguments: exact tokens from /proc (Linux), else
 # the ps command line split on whitespace (macOS; a quoted argument with spaces splits, which only matters
 # for a prompt that contains a bare -p - a known residual edge).

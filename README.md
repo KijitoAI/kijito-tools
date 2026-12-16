@@ -342,7 +342,19 @@ Arming is per pane.
 To arm a pane, start tmux first, then launch the session inside it with `~/.claude/claude-armed.sh`
 (outside tmux it refuses and starts nothing, because there would be no pane to arm; set
 `KIJITO_ARMED_OUTSIDE_TMUX=1` to launch unarmed anyway). Or tell the agent to go autonomous
-mid-session and it runs `~/.claude/arm-session.sh on`. A plain `claude` session stays under your control.
+mid-session and it runs `~/.claude/arm-session.sh on`, which also starts the backup heartbeat for its
+pane (the heartbeat ends when that Claude Code session ends). A plain `claude` session stays under your
+control.
+
+**Run these from the right place.** Without `--pane`, `arm-session.sh` acts on the pane of the shell that
+runs it, so it has to run inside the agent's own Claude Code session: ask the agent, or type it there
+yourself with Claude Code's `!` prefix, for example `! ~/.claude/arm-session.sh off`. From any other
+shell (a second pane, a plain terminal) name the pane: `~/.claude/arm-session.sh --pane %3 off`. The
+pane id is `$TMUX_PANE` inside that pane, or `tmux list-panes -a -F '#{pane_id} #{session_name}'`. Run
+without `--pane` from a shell that is not a Claude Code session, `on`, `off`, `done` and `resume` change
+nothing, exit 4, and print the armed panes and the exact `--pane` command (`status` still answers, for
+that shell's own pane, and adds the list). `--pane` takes a pane of the current tmux server and refuses
+(exit 2) anything else.
 
 - `~/.claude/arm-session.sh off` hands the pane back, including a pane `claude-armed.sh` launched: it
   removes the arm marker and writes a per-pane disarm marker that self-clear, the post-`/clear`
@@ -357,13 +369,16 @@ mid-session and it runs `~/.claude/arm-session.sh on`. A plain `claude` session 
   (its output changes after it had settled), and a self-clear lifts it too; `~/.claude/arm-session.sh
   resume` lifts it by hand.
 - `~/.claude/arm-session.sh status` is read-only and answers for the session that runs it, from its own
-  shell: `in_tmux=yes pane=%N` or `in_tmux=no`, then whether the pane is armed, disarmed or done. To decide whether a session is in tmux, use that or `$TMUX_PANE`, never a line in
-`~/.claude/.lifecycle/lifecycle.log`: every session on the machine writes to that log.
+  shell: `in_tmux=yes pane=%N` or `in_tmux=no`, then whether the pane is armed, disarmed or done, and
+  whether a backup heartbeat watches it (`heartbeat=yes`). `--pane %N status` answers for another pane,
+  except for its environment, which cannot be read from outside. To decide whether a session is in tmux,
+  use `status` or `$TMUX_PANE`, never a line in `~/.claude/.lifecycle/lifecycle.log`: every session on the
+  machine writes to that log.
 
 What can type into an armed pane: you; the SessionStart hook's catch-up prompt after a launch or
 `/clear` (from the pane's own session only); the self-clear loop's own `/clear` (sent by
-`self-clear.sh`); the backup heartbeat's idle nudge (`claude-armed.sh` starts it with the session; turn
-it off with `KIJITO_HEARTBEAT=0`, details in
+`self-clear.sh`); the backup heartbeat's idle nudge (`claude-armed.sh` starts it with the session, and
+`arm-session.sh on` run by the session does too; turn it off with `KIJITO_HEARTBEAT=0`, details in
 [`providers/claude/wiring/README.md`](providers/claude/wiring/README.md)); and, only if you opt in with
 `KIJITO_REMOTE_CONTROL=1`, Claude Code Remote Control from your claude.ai session list. Beyond the
 toolkit, anything with access to your tmux server can send keys to any pane.
@@ -494,6 +509,10 @@ allowed.
 - **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
   there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with
   `--allow-loop`).
+- **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
+  of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
+  `~/.claude/arm-session.sh --pane %N off`. Inside the agent's session: `! ~/.claude/arm-session.sh off`.
+  To stop every pane on the machine at once: `touch ~/.claude/.lifecycle/STOP`.
 - **The next session did not pick up the work.** `kijito_startup` for the persona must open with
   `## Your current state (pointer [<id>])`. If it says no current-state pointer is designated, ask the
   session to run `/kijito-qa-memory`, which designates the note (`kijito_persona(action="set_pointer",

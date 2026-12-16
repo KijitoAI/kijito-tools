@@ -42,6 +42,11 @@ QUIET_CHECKS="${HEARTBEAT_QUIET:-4}"
 # How long a persona's event stream may carry unread wake events with NO consumer before this
 # says so. Default 10 min: longer than a waiter or Monitor re-arm gap, far shorter than a usage-limit outage.
 UNCONSUMED_SECS="${HEARTBEAT_UNCONSUMED_SECS:-600}"
+# The Claude Code process this heartbeat belongs to, when one started it (`arm-session.sh on` passes it).
+# The watchdog exits once that process is gone, so it never outlives the session that armed the pane and
+# never types into the shell left behind. claude-armed.sh passes none: it stops its own heartbeat on exit.
+WATCH_PID="${HEARTBEAT_WATCH_PID:-}"
+case "$WATCH_PID" in *[!0-9]*) WATCH_PID="" ;; esac
 
 _kjt_lib="${KIJITO_LC_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lifecycle-lib.sh}"
 [ -f "$_kjt_lib" ] || _kjt_lib="$HOME/.claude/lifecycle-lib.sh"
@@ -108,11 +113,16 @@ _stream_check() {
   printf 'persona=%s\nstream=%s\nevents=%s\nsince=%s\n' "$persona" "$path" "$n" "$st_missing_since" > "$UNCONSUMED_FLAG" 2>/dev/null
 }
 
-lc_log HEARTBEAT_START "pane=$PANE poll=${POLL}s quiet=$QUIET_CHECKS"
+lc_log HEARTBEAT_START "pane=$PANE poll=${POLL}s quiet=$QUIET_CHECKS${WATCH_PID:+ watch_pid=$WATCH_PID}"
 last=""; unchanged=0; was_done=0; done_base=""; done_settled=0
 
 while true; do
   sleep "$POLL"
+
+  # First, before the kill switch: an orphan must leave even while STOP holds every other step back.
+  if [ -n "$WATCH_PID" ] && ! kill -0 "$WATCH_PID" 2>/dev/null; then
+    lc_log HEARTBEAT_EXIT "target_pane=$PANE the session that started this heartbeat (pid $WATCH_PID) has ended"; exit 0
+  fi
 
   lc_stopped && { lc_log HEARTBEAT_SKIP "kill switch"; unchanged=0; continue; }
 
