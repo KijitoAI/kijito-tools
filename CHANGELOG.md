@@ -7,6 +7,51 @@
   --published` gave up after about 2.5, so the publish-npm run of both releases ended red although both
   published correctly. Each registry fetch now keeps trying for 10 minutes (`--wait <seconds>` overrides it)
   and says how long it waited when it fails.
+- **An agent never sets up the inbox; the self-clear loop works without one.** With a persona marker and no
+  inbox stream, the SessionStart hook told the agent, after every `/clear`, to run
+  `~/.claude/kijito-inbox-start.sh`, which the loop's allow list leaves to prompt on purpose (it sends the
+  person's API key to a server, and needs `uv tool install kijito-inbox-monitor` and a key file), so an
+  unattended pane that followed it stopped on a permission menu nobody answers (third cold eval, stall 1). The
+  hook, the `kijito-start` skill, the CLAUDE.md snippet, the post-`/clear` prompt, the heartbeat's idle nudge,
+  the waiter's NO STREAM line and the self-test now agree: setting the inbox up is a one-time step the person
+  runs (in a terminal, or after `!` in the session); the agent tells them once when someone is there, writes
+  "inbox not set up" in its report, peeks at its mail with `kijito_hive_inbox(..., mark_read=false)` at its own
+  boundaries and carries on. With no stream the hook no longer prints a waiter or a Monitor line (either would
+  wait on a file nothing writes), and the waiter says not to re-arm. Arming a stream that exists is unchanged;
+  a supervised producer that is down is still restarted with its own command.
+  `tests/loop_permissions_test.sh` part F pins that every mention of the command, in every text the agent
+  reads, is the person's step, and that the hook names the install command without running it.
+- **A compaction on an armed pane says it was a missed measure.** The loop recycles at about 60% of the
+  measured window, well before Claude Code compacts, so on an armed pane a compaction means the context filled
+  up before the agent measured (third cold eval, stall 3), and the pane carried on degraded. When the
+  SessionStart source is `compact` on the armed pane's own session, the hook's catch-up text and the prompt
+  the auto-send types (the hook now passes it the source) add one line: measure now with
+  `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and then `self-clear.sh`. Not on
+  startup or `/clear`, not on an unarmed pane or a headless claude, and a `KIJITO_AUTOCATCHUP_PROMPT` of your
+  own is sent as it is. `tests/armed_compact_test.sh` (new, in CI).
+- **One way to connect an unattended pane.** The self-clearing guide connects unattended panes with an API key
+  added as a header, while the installer and the connector-check hook printed only the sign-in, the README led
+  with the sign-in and sent key users to a project `.mcp.json`, and `kijito-start` put the key in the env
+  block of `settings.json` (third cold eval, stall 5). All four now tell one story: sign in for a session you
+  sit at; for a pane that runs unattended, `claude mcp add --transport http --scope user kijito
+  https://api.kijito.ai/mcp --header "Authorization: Bearer kjt_your_key"`; to switch, `claude mcp remove
+  kijito --scope user` first (Claude Code will not add a name that already exists in that scope). A project
+  `.mcp.json` with `${KIJITO_API_TOKEN}` (filled from the environment Claude Code starts in, and approved once)
+  and the key file `claude-armed.sh` exports are named as alternatives, each with what it needs; the
+  settings.json env block is no longer suggested (Claude Code's docs do not say it reaches `${VAR}`).
+  `tests/unattended_connect_test.sh` (new, in CI).
+- **The scopes an API key for the loop needs.** Wherever a text tells someone to create a key (README, the
+  `kijito-start` skill, the installer, the connector-check hook) it now names all four: `memory.read`,
+  `memory.write`, `memory.curate` and `memory.dream` (Kijito's default connector scopes), and says why
+  `memory.curate` matters: the memory pass corrects and fades, so a key without it gets through setup and
+  fails at the first unattended pass (third cold eval, stall 2). Checked in `tests/unattended_connect_test.sh`.
+- **README: auto mode falls back to prompts.** Per Claude Code's permission-modes documentation, after 3
+  classifier blocks in a row or 20 in total auto mode pauses and Claude Code resumes prompting (third cold
+  eval, stall 4). "Unattended panes" says so, and recommends for a pane meant to run for days the allow list
+  together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`.
+- **README: `totalTokensReminder` is not a documented Claude Code setting.** It is absent from Claude Code's
+  public settings reference, so the README no longer presents it as a live count the agent can rely on, and
+  names `~/.claude/myctx.sh` as the measurement that does not depend on it.
 
 ## 0.2.27
 

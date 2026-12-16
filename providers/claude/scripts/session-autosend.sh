@@ -2,6 +2,8 @@
 # Delayed self-send of the catch-up prompt INTO a tmux pane → instigates the first turn.
 # Called (detached, via nohup &) by the SessionStart hook ONLY when the pane is armed + in tmux.
 # Args: $1 = target pane id (lc_self_pane: tmux "%N", or wtmux "wtmux-<PID>-<PANE>" on native Windows). Fixed-delay approach.
+#       $2 = the SessionStart source (startup|clear|compact; optional). On `compact` the prompt says that the
+#            context filled up before a measured self-clear (your own KIJITO_AUTOCATCHUP_PROMPT is sent as is).
 # Needs Kijito: OPTIONAL — set KIJITO_AUTOCATCHUP_PROMPT for your own text, or KIJITO_MODE=off for a
 #   generic (non-Kijito) default prompt.
 set -u
@@ -11,6 +13,7 @@ _kjt_lib="${KIJITO_LC_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lifecyc
 [ -f "$_kjt_lib" ] || _kjt_lib="$HOME/.claude/lifecycle-lib.sh"
 . "$_kjt_lib"
 pane="${1:?target pane required}"
+src="${2:-}"
 # The multiplexer that owns the pane must exist; lifecycle-lib routes every call by the id's shape.
 if _lc_wt_valid "$pane"; then command -v wtmux >/dev/null 2>&1 || exit 0
 else command -v tmux >/dev/null 2>&1 || exit 0; fi
@@ -26,7 +29,20 @@ else
   # rather than send-keys'ing a literal "/kijito-start" (the TUI slash-autocomplete menu is an
   # extra failure mode this path doesn't need). The skill covers catch-up + inbox-arm + new-persona
   # setup; the trailing directive carries the autonomous-resume mandate.
-  prompt="Run the kijito-start skill (Skill: kijito-start) and follow it fully — catch up deeply on memory, arm the inbox, and if this is a brand-new project with no persona yet, set that up per CLAUDE.md. Then, if the current-state / next-steps pointer shows ACTIVE WORK in progress, CONTINUE it autonomously without waiting for further instruction — work to its DONE-WHEN criteria, stopping only for a genuine gate. If there is no active work to resume, report ready."
+  # ⛔ "ARM THE INBOX" ONLY WHERE ONE IS SET UP. Setting the inbox up is the person's one-time step (the start
+  # script needs the monitor and a key file, and the loop's allow list leaves it to prompt), so this prompt must
+  # not send an unattended pane to do it: the pane would stop on a permission menu nobody answers.
+  prompt="Run the kijito-start skill (Skill: kijito-start) and follow it fully — catch up deeply on memory, arm the inbox if it is set up (if it is not, never set it up yourself: say 'inbox not set up' in your report and carry on), and if this is a brand-new project with no persona yet, set that up per CLAUDE.md. Then, if the current-state / next-steps pointer shows ACTIVE WORK in progress, CONTINUE it autonomously without waiting for further instruction — work to its DONE-WHEN criteria, stopping only for a genuine gate. If there is no active work to resume, report ready."
+fi
+# A compaction on an armed pane means the context filled up before the agent measured and self-cleared (the
+# loop recycles at about 60%, well before Claude Code compacts). The hook's catch-up text says so; the prompt
+# says it too, because it is what the agent acts on first.
+if [ "$src" = compact ] && [ -z "${KIJITO_AUTOCATCHUP_PROMPT:-}" ]; then
+  if [ "${KIJITO_MODE:-on}" = "off" ]; then
+    prompt="$prompt This pane's context was compacted before a measured self-clear: measure now with ~/.claude/myctx.sh and, at the next clean boundary, write your handoff, record the pass (~/.claude/kijito-qa-pass.sh) and run ~/.claude/self-clear.sh."
+  else
+    prompt="$prompt This pane's context was compacted before a measured self-clear: measure now with ~/.claude/myctx.sh and, at the next clean boundary, run the memory pass (kijito-qa-memory skill) and then ~/.claude/self-clear.sh."
+  fi
 fi
 
 delay="${KIJITO_AUTOCATCHUP_DELAY:-4.0}"     # seconds for the TUI to become input-ready

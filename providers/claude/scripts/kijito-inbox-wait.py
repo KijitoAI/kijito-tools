@@ -29,8 +29,10 @@ this waiter as the stream's consumer.
 EXIT CODES (each one prints a single first line that says what happened):
   0  a wake-worthy event arrived; the first line is the event (truncated)
   1  the waiter could not keep watching (tail missing or exited, bad arguments)
-  2  NO STREAM: nothing is writing this persona's events, so nothing could ever wake you. The
-     line names the command that starts a producer. (tail -F on a missing file waits forever,
+  2  NO STREAM: nothing is writing this persona's events, so nothing could ever wake you. With a
+     supervisor installed the line names its restart command; with none, starting a producer is
+     the person's step (kijito-inbox-start.sh), never yours: do not re-arm, peek at your mail with
+     kijito_hive_inbox(mark_read=false) and carry on. (tail -F on a missing file waits forever,
      and that silence would look exactly like "no mail".)
   3  --max-wait elapsed with nothing to wake on
   4  another kijito-inbox-wait already waits on this stream: the inbox is watched, arm nothing
@@ -120,13 +122,25 @@ def _persona_from_marker():
     return _lib_call("kijito_persona_from_marker", *[d for d in dirs if d])
 
 
-def _start_hint(persona):
+# With no supervisor, starting a producer is the PERSON's step: kijito-inbox-start.sh sends their API key to a
+# server, so the self-clear loop leaves it to prompt on purpose, and an agent told to run it stops an unattended
+# pane on a permission menu. The lib's kijito_inbox_person_step says so; this copy is only for a waiter that
+# cannot reach the lib (tests/loop_permissions_test.sh part F holds both to the same rule).
+_PERSON_STEP = ("Starting it is the person's step, never an agent's (it sends their API key to a server): the person "
+                "runs ~/.claude/kijito-inbox-start.sh --persona %s in a terminal or after ! in Claude Code.")
+
+
+def _no_stream_advice(persona):
+    """What follows "nothing could ever wake you": a supervisor's restart command, or the person's step."""
     p = persona or "<persona>"
-    hint = None
     sup = _lib_call("kijito_supervisor_for", p)
-    if sup:
+    if sup and sup != "manual":
         hint = _lib_call("kijito_restart_hint", sup, p)
-    return hint or "~/.claude/kijito-inbox-start.sh --persona %s" % shlex.quote(p)
+        if hint:
+            return "Start it: %s - then arm this waiter again." % hint
+    step = (_lib_call("kijito_restart_hint", "manual", p) if sup else None) or _PERSON_STEP % shlex.quote(p)
+    return ("%s Until it runs, do not re-arm this waiter: peek at your mail with kijito_hive_inbox(persona=%s, "
+            "unread_only=true, mark_read=false) and carry on." % (step, json.dumps(p)))
 
 
 def _is_wake(line):
@@ -227,8 +241,8 @@ def main(argv=None):
     if not stream or not os.path.exists(stream):
         where = stream or ("no event stream for persona %r on this machine" % persona)
         _say("kijito-inbox-wait: NO STREAM (%s) - the inbox producer is not running for %s, so nothing could "
-             "ever wake you. Start it: %s - then arm this waiter again."
-             % (where, repr(persona) if persona else "this persona", _start_hint(persona)))
+             "ever wake you. %s"
+             % (where, repr(persona) if persona else "this persona", _no_stream_advice(persona)))
         return EXIT_NO_STREAM
 
     lock, holder = _take_lock(stream)

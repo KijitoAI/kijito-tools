@@ -71,6 +71,7 @@ jobs:
           bash tests/install_rollout_test.sh
           bash tests/install_rollout_test.sh --mutation
           bash tests/connector_check_test.sh
+          bash tests/unattended_connect_test.sh
           bash tests/skills_prefix_test.sh
           bash tests/recycle_target_test.sh
           bash tests/readme_parity_test.sh
@@ -105,6 +106,7 @@ jobs:
           bash tests/disarm_launcher_pane_test.sh
           bash tests/arm_session_pane_test.sh
           bash tests/context_window_test.sh
+          bash tests/armed_compact_test.sh
       - name: heartbeat, inbox self-test and status-line suites
         run: |
           bash tests/heartbeat_nonce_test.sh

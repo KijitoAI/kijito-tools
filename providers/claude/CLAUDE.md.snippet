@@ -18,7 +18,10 @@ transcript `.jsonl` to check — that dumps ~100k tokens into context.
 ## Session start — catch up BEFORE the user's task
 
 On your FIRST action in any session (fresh, after `/clear`, or after compaction), before the task:
-catch up on memory/notes and arm your inbox. If you were auto-started (armed pane) and your
+catch up on memory/notes and arm your inbox if it is set up. If it is not, never set it up yourself (a
+one-time step the person runs, not you: `~/.claude/kijito-inbox-start.sh`): tell them once if someone is
+there, write "inbox not set up" in your report, peek with `kijito_hive_inbox(..., mark_read=false)` at your
+boundaries, and carry on; the loop works without an inbox. If you were auto-started (armed pane) and your
 current-state / next-steps pointer shows ACTIVE WORK, resume it autonomously to its DONE-WHEN rather
 than waiting for a prompt.
 

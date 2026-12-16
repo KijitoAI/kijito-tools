@@ -113,16 +113,19 @@ fi
 rm -rf "$H" "$SH"
 
 # 7. the restart line names the supervisor that is INSTALLED. On a Linux box with no kijito unit (and a
-#    systemctl that knows none) it must be the one-command start, never launchctl or systemctl.
+#    systemctl that knows none) it must be the one-command start, never launchctl or systemctl, and it is the
+#    PERSON's step (the start script sends their key to a server; an agent reads this line too), so it is
+#    never behind "Run:".
 H="$(mktemp -d)"; SH="$(mktemp -d)"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SH/systemctl"; chmod +x "$SH/systemctl"   # knows no units
 printf '#!/usr/bin/env bash\nexit 1\n' > "$SH/launchctl"; chmod +x "$SH/launchctl"   # no launchd job (a Mac runner has a real one)
 out="$(HOME="$H" PATH="$SH:$PATH" "$SELFTEST" --persona nobody-here --timeout 3 2>&1)"; rc=$?
-if printf '%s' "$out" | grep -q "Run: ~/.claude/kijito-inbox-start.sh --persona nobody-here" \
-   && ! printf '%s' "$out" | grep -qE "Run: (launchctl|systemctl)"; then
-  grn "no supervisor installed => the restart line is kijito-inbox-start.sh (no launchctl/systemctl)"
+if printf '%s' "$out" | grep -q "the person runs ~/.claude/kijito-inbox-start.sh --persona nobody-here" \
+   && printf '%s' "$out" | grep -q "the person's step, never an agent's" \
+   && ! printf '%s' "$out" | grep -qE "Run: (launchctl|systemctl|~/.claude/kijito-inbox-start)"; then
+  grn "no supervisor installed => the restart line is kijito-inbox-start.sh, as the person's step (no launchctl/systemctl, no 'Run:')"
 else
-  red "restart line on a supervisor-less Linux box: $(printf '%s' "$out" | grep 'Run:')"
+  red "restart line on a supervisor-less Linux box: $(printf '%s' "$out" | grep -E 'Run:|kijito-inbox-start')"
 fi
 rm -rf "$H" "$SH"
 

@@ -71,6 +71,33 @@ done
 [ -z "$miss" ] && grn "prerequisites name Node.js (npx), python3, jq, and how to install tmux on each OS" || red "prerequisites missing:$miss"
 head -20 "$README" | grep -qF 'https://kijito.ai/docs/self-clearing' && grn "the self-clearing guide is linked near the top" || red "no link to https://kijito.ai/docs/self-clearing in the first 20 lines"
 
+echo "what the third cold eval (2026-12-16) found:"
+# Auto mode is not a way out of prompts on its own: Claude Code's permission-modes page says the classifier's
+# repeated blocks (3 in a row or 20 in total) make it resume prompting. A pane meant to run for days needs the
+# allow list with dontAsk or denyInsteadOfPrompting.
+UP=$(awk '/^## Unattended panes: permissions/ { on = 1; next } on && /^## / { exit } on' "$README" | tr '\n' ' ' | tr -s ' ')
+grep -q '3 times in a row or 20 times in total' <<<"$UP" && grep -q 'resumes prompting' <<<"$UP" \
+  && grep -qF 'https://code.claude.com/docs/en/permission-modes' <<<"$UP" \
+  && grn "Unattended panes: auto mode falls back to prompts (3 in a row or 20 in total, from Claude Code's docs)" \
+  || red "Unattended panes does not say auto mode falls back to prompts after 3 blocks in a row or 20 in total"
+grep -qE 'For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`' <<<"$UP" \
+  && grn "Unattended panes recommends the allow list with dontAsk or denyInsteadOfPrompting for days-long panes" \
+  || red "no days-long recommendation (allow list + dontAsk or denyInsteadOfPrompting)"
+# totalTokensReminder is not in Claude Code's public settings reference: wherever the README presents it, it says
+# so and names myctx.sh as the measurement that does not depend on it.
+python3 - "$README" > "$T/ttr.txt" <<'PY'
+import re, sys
+paras = re.split(r"\n\s*\n", open(sys.argv[1], encoding="utf-8").read())
+hits = [" ".join(p.split()) for p in paras if "totalTokensReminder" in p]
+print("COUNT %d" % len(hits))
+for p in hits:
+    ok = "not in Claude Code's public" in p and "settings-reference" in p and "~/.claude/myctx.sh" in p
+    print(("ok    " if ok else "FAIL  ") + "a README paragraph presenting totalTokensReminder says it is undocumented and names myctx.sh: " + p[:120])
+PY
+n=$(sed -n 's/^COUNT //p' "$T/ttr.txt")
+[ "${n:-0}" -ge 1 ] && grn "the README mentions totalTokensReminder ($n paragraph(s)) - the check is not blind" || red "the README no longer mentions totalTokensReminder: update this check"
+while IFS= read -r l; do case "$l" in ok*) grn "${l#ok    }" ;; FAIL*) red "${l#FAIL  }" ;; esac; done < <(grep -E '^(ok|FAIL) ' "$T/ttr.txt")
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
