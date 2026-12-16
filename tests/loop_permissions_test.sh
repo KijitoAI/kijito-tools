@@ -302,8 +302,9 @@ grep -q 'added the self-clear loop' <<<"$out" && grep -qF 'Bash(pgrep -f *)' <<<
 out=$(inst --allow-loop)
 [ "$(jq -c '.permissions.allow' "$H/.claude/settings.json")" = "$want" ] && grep -q 'already in permissions.allow' <<<"$out" \
   && grn "a second --allow-loop adds nothing and says so" || red "second --allow-loop: $(jq -c .permissions.allow "$H/.claude/settings.json") $out"
-[ "$(stat -f '%Lp' "$H/.claude/settings.json" 2>/dev/null || stat -c '%a' "$H/.claude/settings.json")" = 600 ] \
-  && grn "settings.json stays mode 0600" || red "settings.json mode changed"
+# GNU stat first, and judge the RESULT: GNU's `stat -f` means "filesystem" and succeeds (installer comment).
+mode=$(stat -c '%a' "$H/.claude/settings.json" 2>/dev/null); case "$mode" in ''|*[!0-7]*) mode=$(stat -f '%Lp' "$H/.claude/settings.json" 2>/dev/null) ;; esac
+[ "$mode" = 600 ] && grn "settings.json stays mode 0600" || red "settings.json mode changed: '$mode'"
 out=$(inst)
 grep -q -- '--allow-loop' <<<"$out" && grep -q 'permission-mode auto' <<<"$out" \
   && grn "a plain install says the loop needs its commands allowed, and the two ways" || red "plain install output does not name --allow-loop: $out"
