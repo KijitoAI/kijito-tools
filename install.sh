@@ -76,6 +76,19 @@ usage() {
 # ROLLOUT SAFETY (see the header). git checkouts only; a packaged (non-git) install is exempt.
 # branch_guard refuses a bare install from an off-main checkout; from_main_install fetches origin/main
 # and installs that commit's tree. Neither applies outside a git checkout.
+#
+# ⛔ "IN A GIT REPOSITORY" IS NOT "A CHECKOUT OF KIJITO-TOOLS". npx unpacks into ~/.npm/_npx/…, pipx into
+# a site-packages under HOME, and a HOME kept in git (dotfiles) makes `git rev-parse` succeed from inside
+# either: the guard then judged the DOTFILES repository's branch ("checked out on 'master', not main"),
+# refused the release with exit 3, and --from-main would have fetched the dotfiles repo's origin. A
+# kijito-tools checkout always has this file at the top of its work tree (a clone, a worktree or a
+# submodule alike), so that is the test: ROOT must BE the top level, not merely sit somewhere below one.
+_is_checkout() {
+  local top
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -n "$top" ] || return 1
+  [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$(cd "$ROOT" && pwd -P)" ]
+}
 _on_main_commit() {
   # True iff HEAD sits at main's COMMIT (so a detached HEAD at main counts, not just the branch name).
   local head_sha main_sha
@@ -122,7 +135,7 @@ EOF
 }
 
 branch_guard() {
-  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0   # not a git checkout → exempt
+  _is_checkout || return 0                                         # not a kijito-tools checkout → exempt
   if _on_main_commit; then main_freshness_guard; return 0; fi       # on main → only freshness to check
   local cur
   cur="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '(unknown)')"
@@ -141,7 +154,7 @@ EOF
 }
 
 from_main_install() {
-  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || {
+  _is_checkout || {
     echo "ERROR: --from-main needs a git checkout of kijito-tools. This is a packaged install (npx / pipx), which is already the release: run it without --from-main." >&2
     exit 3; }
   # Fetch into the remote-tracking ref explicitly, so the ref we read below is the one we just fetched

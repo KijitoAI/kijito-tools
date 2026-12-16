@@ -171,7 +171,9 @@ A plain `./install.sh` on `main` first fetches `origin/main` (bounded by a short
 if the fetch fails (offline) it installs anyway with a one-line warning.
 
 A packaged install (`npx kijito-tools`, `pipx run kijito-tools`) is not a git checkout, so the
-bytes ARE the release and no flag is needed.
+bytes ARE the release and no flag is needed. That holds when the package lands inside a git repository
+of yours too (a HOME kept in git for dotfiles): the branch check applies only when kijito-tools itself is
+the top of the work tree, so it never judges your dotfiles repository's branch.
 
 | provider | what it installs | where | needs |
 |---|---|---|---|
