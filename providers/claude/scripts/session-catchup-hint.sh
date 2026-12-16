@@ -454,6 +454,13 @@ elif [ -n "$_persona" ]; then
 # is not installed yet. This branch used to share the no-marker text, so a folder WITH a marker was told
 # it had none (whenever kijito-inbox-monitor was absent) and was shown a <persona> placeholder.
 _start="$_kjt_dir/kijito-inbox-start.sh"; [ -f "$_start" ] || _start="$HOME/.claude/kijito-inbox-start.sh"
+# ⛔ PRINT THE INSTALLED SCRIPT AS ~/.claude/…, THE WAY THE WAITER LINE BELOW IS PRINTED. A Bash allow rule
+# matches the command text as typed, so the quoted absolute path this used to print
+# ('/Users/<you>/.claude/kijito-inbox-start.sh') matched no `Bash(~/.claude/kijito-inbox-start.sh *)` rule,
+# and an unattended pane stopped on a permission prompt the first time it followed this line.
+# shellcheck disable=SC2088  # the ~ is meant literally: the agent's shell expands it
+if [ "$_start" = "$HOME/.claude/kijito-inbox-start.sh" ]; then _start_cmd='~/.claude/kijito-inbox-start.sh'
+else _start_cmd=$(_shq "$_start"); fi
 # The Monitor fallback names the stream file. With no producer to ask, the persona goes into the name
 # only when the producer's rule (casefold, then [alnum._-] kept) cannot change it: plain lowercase
 # letters, digits, dot, dash, underscore. Anything else stays a <persona> placeholder, never a guess.
@@ -468,7 +475,7 @@ cat <<EOF
 
 [INBOX WAKE — how mail reaches this session] This folder's persona is "$_persona" (.kijito_persona), and no
 inbox stream for it exists here yet. To start the inbox and prove it with a real message (it names
-anything missing): $(_shq "$_start") --persona $(_shq "$_persona")
+anything missing): $_start_cmd --persona $(_shq "$_persona")
 Once that runs, arm exactly one inbox waiter:
 $(_arm_how "--persona $(_shq "$_persona")" "$_persona" "$_mon_events")
 $_prod

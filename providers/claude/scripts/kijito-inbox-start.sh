@@ -38,6 +38,12 @@ _lib="$_dir/kijito-persona-lib.sh"; [ -r "$_lib" ] || _lib="$HOME/.claude/kijito
 . "$_lib" || { echo "COULD NOT RUN: cannot source kijito-persona-lib.sh"; exit 2; }
 SELFTEST="${KIJITO_SELFTEST:-$_dir/inbox-selftest.sh}"; [ -x "$SELFTEST" ] || SELFTEST="$HOME/.claude/inbox-selftest.sh"
 WAITER="$_dir/kijito-inbox-wait.py"; [ -f "$WAITER" ] || WAITER="$HOME/.claude/kijito-inbox-wait.py"
+# The lines printed for the AGENT name the installed copies as ~/.claude/…, the way the SessionStart hook
+# and the skills write them: a Bash allow rule matches the command text as typed, so an absolute
+# /Users/<you>/.claude/… line matched no `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)` rule and an
+# unattended pane stopped on a permission prompt. Any other location (a repo copy) stays absolute.
+# shellcheck disable=SC2088  # the ~ is meant literally: the agent's shell expands it
+_tilde() { case "$1" in "$HOME/.claude/"*) printf '~/.claude/%s' "${1#"$HOME/.claude/"}" ;; *) printf '%s' "$1" ;; esac; }
 
 # ── 0. which API ───────────────────────────────────────────────────────────────────────────────────
 API_FILE="$HOME/.config/kijito-inbox-monitor/api_base"
@@ -181,9 +187,9 @@ The monitor is running and your stream is receiving mail. The WAKE is not proven
 the stream. In Claude Code, have your agent run this with the Bash tool and run_in_background=true, and
 re-arm it each time it wakes (it exits on the first event, which is what wakes the agent; background Bash
 has no time limit, while the Monitor tool stops every watch after 30 minutes):
-  python3 -I $WAITER --persona $(printf '%q' "$PERSONA") --events $(printf '%q' "$EVENTS")
+  python3 -I $(_tilde "$WAITER") --persona $(printf '%q' "$PERSONA") --events $(printf '%q' "$EVENTS")
 then send itself one message (kijito_hive_send to "$PERSONA") and confirm it was woken - or re-run:
-  $SELFTEST --persona $PERSONA
+  $(_tilde "$SELFTEST") --persona $(printf '%q' "$PERSONA")
 Not done until that says the wake is PROVEN.
 EOF
 exit 3
