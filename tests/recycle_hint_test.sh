@@ -42,7 +42,7 @@ chmod +x "$T/claude"
 ptu() {  # $1 = session id, $2 = extra JSON fields -> a PostToolUse input as Claude Code sends it
   printf '{"session_id":"%s","transcript_path":"/nonexistent","cwd":"%s","permission_mode":"default","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"x","stderr":"","interrupted":false},"tool_use_id":"toolu_1"%s}' "$1" "$T/proj" "${2:-}"
 }
-for s in s1 s2 s3 s4 s5 s6 s7 s9 s10 s11 s12 s13; do ptu "$s" > "$T/in/$s.json"; done
+for s in s1 s2 s3 s4 s5 s6 s7 s9 s10 s11 s12 s13 s14 s15; do ptu "$s" > "$T/in/$s.json"; done
 ptu s4 ',"agent_id":"a4d2c8f1e0b3a297","agent_type":"Explore"' > "$T/in/s4sub.json"
 printf 'this is not json {' > "$T/in/broken.txt"
 printf '{"hook_event_name":"PostToolUse","tool_name":"Read"}' > "$T/in/nosid.json"
@@ -60,6 +60,8 @@ rec() { printf '%s %s\n' "\$2" "\$3" > "$T/lc/ctx-used.\$1"; }
 run() { local tag=\$1 in=\$2; shift 2; TAG=\$tag IN=\$in bash "$T/claude" "\$@"; }
 # Not armed yet.
 rec s1 130000 200000; run unarmed "$T/in/s1.json" --model opus
+rec s14 130000 200000; KIJITO_AUTOCATCHUP=1 run envarmed "$T/in/s14.json" --model opus   # armed by the environment (claude-armed.sh)
+rec s15 130000 200000; printf '130000 200000' > "$T/lc/ctx-used.s15"; KIJITO_AUTOCATCHUP=1 run nonewline "$T/in/s15.json" --model opus
 bash "$SD/arm-session.sh" --pane "\$TMUX_PANE" on > "$T/arm.out" 2>&1   # a plain shell names its own pane
 run cross1 "$T/in/s1.json" --model opus            # 65%: the line
 run again "$T/in/s1.json" --model opus             # same crossing: nothing
@@ -119,6 +121,9 @@ said cross2 && grep -qF 'is 70% of its 200k window' "$T/out/cross2" && grn "back
 said main4 && grn "the subagent's session, in its main conversation: the line (the subagent's silence was the agent_id)" \
   || red "main conversation after a subagent call: silent"
 said unstopped && grn "the kill switch removed: the line (its silence was the kill switch)" || red "after the kill switch: silent"
+said envarmed && grn "a pane the environment arms (KIJITO_AUTOCATCHUP=1, as claude-armed.sh sets it), with no arm marker: the line" \
+  || red "env-armed pane: silent"
+said nonewline && grn "a record without a trailing newline is read" || red "a record without a newline: silent"
 said at60 && grn "exactly 60% (120000 of 200000) is past the target: the line" || red "60%: silent"
 said envsid && grn "the session id from CLAUDE_CODE_SESSION_ID, which Claude Code sets for hook commands: the line" \
   || red "env session id: '$(cat "$T/out/envsid")'"

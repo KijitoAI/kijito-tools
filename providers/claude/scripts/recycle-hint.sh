@@ -44,7 +44,7 @@ case "$sid" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
 LC="${KIJITO_LC_DIR:-$HOME/.claude/.lifecycle}"
 rec="$LC/ctx-used.$sid"; mark="$LC/ctx-hinted.$sid"
 [ -r "$rec" ] || exit 0
-read -r used win _ < "$rec" || exit 0
+used=""; win=""; read -r used win _ < "$rec"   # (no trailing newline is fine: the values are checked next)
 case "$used:$win" in *[!0-9:]*|:*|*:) exit 0 ;; esac
 [ "$win" -gt 0 ] && [ "$used" -gt 0 ] || exit 0
 pct=$(( used * 100 / win ))
@@ -53,6 +53,9 @@ if [ "$pct" -lt "$TARGET" ]; then
   exit 0
 fi
 [ -e "$mark" ] && exit 0             # this crossing already had its line
+# A tmux pane with no arm marker, in a session the environment does not arm, is not armed (lc_is_armed would
+# say the same after a tmux round trip): stop here, so a person's own session past the target pays nothing more.
+if [ -n "${TMUX_PANE:-}" ] && [ ! -s "$LC/arm.$TMUX_PANE" ] && [ "${KIJITO_AUTOCATCHUP:-0}" != 1 ]; then exit 0; fi
 
 # Over the target and not yet said: now the checks that cost more.
 _ag=$(printf '%s' "$_in" | jq -r 'if type == "object" then (.agent_id // "") else error end' 2>/dev/null) || exit 0
