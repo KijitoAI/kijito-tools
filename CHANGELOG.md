@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.26
 
+- **Vendored inbox monitor re-imported** (kijito-inbox-monitor f560c234, README only): the Claude Code
+  consumer it documents is the background-Bash inbox waiter, its event filter includes `still_unread`, and
+  it links the account page.
 - **From a repo or a package to a session that remembers.** The installer now checks whether a Kijito MCP
   server is configured for Claude Code (user and project MCP settings, enabled plugins, claude.ai
   connectors; read-only, it prints only where it found one). With none it prints the exact command,
