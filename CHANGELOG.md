@@ -49,6 +49,9 @@
   classifier blocks in a row or 20 in total auto mode pauses and Claude Code resumes prompting (third cold
   eval, stall 4). "Unattended panes" says so, and recommends for a pane meant to run for days the allow list
   together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`.
+- **README: `totalTokensReminder` is not a documented Claude Code setting.** It is absent from Claude Code's
+  public settings reference, so the README no longer presents it as a live count the agent can rely on, and
+  names `~/.claude/myctx.sh` as the measurement that does not depend on it.
 
 ## 0.2.27
 

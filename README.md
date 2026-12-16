@@ -254,9 +254,12 @@ The helper's exit codes and output lines are documented in the monitor README.
 The Claude installer copies the scripts to `~/.claude/`, deploys the three skills to `~/.claude/skills/`,
 drops the CLAUDE.md doctrine snippet alongside them, and merges the keys it needs into `settings.json`:
 the status line (unless you have your own, which it keeps; `--statusline` replaces it), the
-SessionStart hooks (catch-up and connector check), `totalTokensReminder: "countdown"` (a live count of
-the tokens left, in the agent's context; only if you had no value of your own), and
-`KIJITO_AUTOCATCHUP_DELAY` in `env`. It backs up `settings.json` and merges with `jq`, so it
+SessionStart hooks (catch-up and connector check), `totalTokensReminder: "countdown"` (meant to put a
+live count of the tokens left in the agent's context; only if you had no value of your own), and
+`KIJITO_AUTOCATCHUP_DELAY` in `env`. `totalTokensReminder` is not in Claude Code's public
+[settings reference](https://code.claude.com/docs/en/settings-reference), so it may do nothing on your
+version or change without notice; the measurement that does not depend on it is `~/.claude/myctx.sh`, which
+reads the session's own token counts and is what the snippet tells the agent to run. It backs up `settings.json` and merges with `jq`, so it
 leaves your existing settings alone and is safe to re-run, including on other machines. It writes no
 permission rules unless you pass `--allow-loop`, which adds the self-clear loop's own rules and nothing
 else (see [Unattended panes](#unattended-panes-permissions)). Requires `jq`. The autonomy features

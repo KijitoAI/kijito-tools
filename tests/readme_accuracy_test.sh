@@ -83,6 +83,20 @@ grep -q '3 times in a row or 20 times in total' <<<"$UP" && grep -q 'resumes pro
 grep -qE 'For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`' <<<"$UP" \
   && grn "Unattended panes recommends the allow list with dontAsk or denyInsteadOfPrompting for days-long panes" \
   || red "no days-long recommendation (allow list + dontAsk or denyInsteadOfPrompting)"
+# totalTokensReminder is not in Claude Code's public settings reference: wherever the README presents it, it says
+# so and names myctx.sh as the measurement that does not depend on it.
+python3 - "$README" > "$T/ttr.txt" <<'PY'
+import re, sys
+paras = re.split(r"\n\s*\n", open(sys.argv[1], encoding="utf-8").read())
+hits = [" ".join(p.split()) for p in paras if "totalTokensReminder" in p]
+print("COUNT %d" % len(hits))
+for p in hits:
+    ok = "not in Claude Code's public" in p and "settings-reference" in p and "~/.claude/myctx.sh" in p
+    print(("ok    " if ok else "FAIL  ") + "a README paragraph presenting totalTokensReminder says it is undocumented and names myctx.sh: " + p[:120])
+PY
+n=$(sed -n 's/^COUNT //p' "$T/ttr.txt")
+[ "${n:-0}" -ge 1 ] && grn "the README mentions totalTokensReminder ($n paragraph(s)) - the check is not blind" || red "the README no longer mentions totalTokensReminder: update this check"
+while IFS= read -r l; do case "$l" in ok*) grn "${l#ok    }" ;; FAIL*) red "${l#FAIL  }" ;; esac; done < <(grep -E '^(ok|FAIL) ' "$T/ttr.txt")
 
 echo
 echo "passed: $pass   failed: $fail"
