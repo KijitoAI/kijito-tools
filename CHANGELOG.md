@@ -15,6 +15,15 @@
   a subagent in the pane, the kill switch, no measured figure, input it cannot read. The installer merges it
   into `hooks.PostToolUse` like the SessionStart hooks (backup, `jq`, idempotent, your own hooks kept).
   `tests/recycle_hint_test.sh` runs it under a real pane of a private tmux server.
+- **`kijito_dream` and the batch twins are on the loop's allow list.** The Kijito server's own instructions,
+  which every connected client receives, end a session's wrap-up with "then `kijito_dream` to consolidate",
+  so an armed pane that followed them at the end of its memory pass met a permission menu (fourth cold eval,
+  stall 2). `--allow-loop` and the README's list now name `kijito_dream`, `kijito_remember_batch` and
+  `kijito_get_batch` under all three connections: 17 tools, 66 rules (was 14 and 57). `kijito-qa-memory`
+  names `kijito_dream` as optional (it cannot retire a false fact, so it never replaces the corrections and
+  fades) and `kijito_remember_batch` for writing several memories at once, and `kijito-start` names
+  `kijito_get_batch`. `kijito_dream` runs with the key's `memory.dream` scope, the fourth of the four the guide
+  asks for.
 
 ## 0.2.28
 

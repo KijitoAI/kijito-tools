@@ -31,6 +31,10 @@
 #      snippet, and each one is allowed under each of the three connections the README names, with no
 #      wildcard and nothing that reaches kijito_admin, kijito_api_key, kijito_configure, kijito_unlock or
 #      kijito_theme (those five are named in the README as left out). A new mention without a rule fails.
+#      kijito_dream is among them (the fourth cold eval, 2026-12-16, stall 2): the Kijito server's own MCP
+#      instructions end a session's wrap-up with "then `kijito_dream` to consolidate", so an armed pane that
+#      follows them at the end of its memory pass met a permission menu; kijito-qa-memory names it as optional,
+#      and kijito_remember_batch / kijito_get_batch (the several-at-once forms) are named and allowed too.
 #
 #   bash tests/loop_permissions_test.sh
 set -u
@@ -463,6 +467,19 @@ python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" > "$T/out/e.txt"; 
 while IFS= read -r l; do echo "  $l"; done < "$T/out/e.txt"
 pass=$((pass + $(grep -c '^ok ' "$T/out/e.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/e.txt")))
 [ "$rc" = 0 ] || [ "$(grep -c '^FAIL ' "$T/out/e.txt")" -gt 0 ] || red "the MCP check exited $rc with no FAIL line"
+for t in kijito_dream kijito_remember_batch kijito_get_batch; do
+  miss=""
+  for p in mcp__kijito__ mcp__plugin_kijito_kijito__ mcp__claude_ai_Kijito_ai__; do
+    jq -e --arg r "$p$t" '.allow | index($r) != null' "$RULES" >/dev/null || miss="$miss $p$t"
+  done
+  [ -z "$miss" ] && grn "$t is allowed under all three connections" || red "$t is not allowed:$miss"
+done
+python3 - "$REPO/README.md" <<'PY' && grn "the README says kijito_dream is there because the server's own instructions end the wrap-up with it" \
+  || red "the README does not say why kijito_dream is allowed"
+import sys
+s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
+sys.exit(0 if "`kijito_dream` is there because the Kijito server's own instructions" in s and "`memory.dream`" in s else 1)
+PY
 # Controls: the check must fail for a new mention with no rule, for a wildcard, and for a prefix rule.
 out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'TEXT:then run `kijito_goals(persona="<P>")`'); rc=$?
 [ "$rc" = 1 ] && grep -q '^FAIL  kijito_goals (named by planted' <<<"$out" \
