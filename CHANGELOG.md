@@ -29,6 +29,14 @@
   README says: auto mode is not enough on its own, because after 3 blocks in a row or 20 in total it pauses and
   Claude Code resumes prompting. Both with and without `--allow-loop` it recommends, for a pane meant to run for
   days, the allow list together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`.
+- **The loop's allow list lets the loop run, not the work, and the README and installer say so.** The list (and
+  `--allow-loop`) covers only the loop's own commands, so in default mode a pane stopped on the first edit or
+  test run of its task after a `/clear`, and under `dontAsk` or `denyInsteadOfPrompting` every one of them was
+  refused (fourth cold eval, stall 1). README "Unattended panes" and the installer's self-clear section now say
+  the work needs its own rules (its edits, its test and build commands), or `--permission-mode acceptEdits`
+  (or auto mode) together with `"denyInsteadOfPrompting": true`, and that under `dontAsk` or
+  `denyInsteadOfPrompting` a pane with only the loop's rules refuses every edit. The troubleshooting entry for
+  a pane stuck on a prompt tells the loop's commands from the work's.
 
 ## 0.2.28
 

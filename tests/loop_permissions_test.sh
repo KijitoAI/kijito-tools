@@ -386,6 +386,29 @@ for o in plain allow; do
     && grn "$o install: for a days-long pane, the allow list with dontAsk or denyInsteadOfPrompting" \
     || red "$o install: no dontAsk / denyInsteadOfPrompting recommendation: $f"
 done
+# The list is the LOOP's, not the work's (the fourth cold eval, stall 1): with only these rules a default-mode pane
+# stops on the first edit or test run of its task, and under dontAsk or denyInsteadOfPrompting every one of them is
+# refused. The installer (with and without --allow-loop) and the README say so, and name the ways out.
+for o in plain allow; do
+  if [ "$o" = plain ]; then f=$flat; else f=$(tr '\n' ' ' <<<"$out_allow" | tr -s ' '); fi
+  grep -qF "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits, its test and build commands), or --permission-mode acceptEdits (or auto mode) together with \"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused, so a pane with only the loop's rules refuses every edit its work needs." <<<"$f" \
+    && grn "$o install: the loop's rules are not the work's (its own rules, or acceptEdits/auto with denyInsteadOfPrompting)" \
+    || red "$o install: no 'the loop, not the work' paragraph: $f"
+done
+python3 - "$REPO/README.md" <<'PY' && grn "README: the list lets the loop run, not the work (rules for the work, or acceptEdits/auto with denyInsteadOfPrompting; refused under dontAsk)" \
+  || red "README: the 'loop, not the work' paragraph is missing or incomplete"
+import sys
+s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
+p = s.split("**The list lets the loop run, not the work.**", 1)
+ok = len(p) == 2
+t = p[1].split("```", 1)[0] if ok else ""
+need = ["`--allow-loop`", "`Edit`", "`Bash(npm test)`", "`--permission-mode acceptEdits`", "auto mode",
+        '`"denyInsteadOfPrompting": true`', "Under `dontAsk` or `denyInsteadOfPrompting`", "refused rather than asked",
+        "refuses every edit its work needs", "its test and build commands still need rules"]
+miss = [n for n in need if n not in t]
+if miss: print("missing:", miss)
+sys.exit(0 if ok and not miss else 1)
+PY
 
 H2="$T/h2"; mkdir -p "$H2/.claude"; printf '{"permissions": {"allow": "Bash(npm test)"}}\n' > "$H2/.claude/settings.json"
 before=$(cat "$H2/.claude/settings.json")

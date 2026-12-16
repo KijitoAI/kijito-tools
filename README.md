@@ -522,6 +522,14 @@ Avoid `bypassPermissions` outside an isolated machine. `claude-armed.sh` passes 
 `claude`, so any `--permission-mode` works there. Read Claude Code's permission documentation before you
 widen anything.
 
+**The list lets the loop run, not the work.** These rules (and `--allow-loop`) cover only the loop's own
+commands. The work you give the pane needs permissions of its own: rules for what it does (`Edit` for its
+file edits, its test command such as `Bash(npm test)`, its build), or a mode that allows edits, used together
+with `"denyInsteadOfPrompting": true`: `--permission-mode acceptEdits` (file edits, and common filesystem
+commands such as `mkdir`, `mv` and `cp`, inside the working directory; its test and build commands still
+need rules) or auto mode. Under `dontAsk` or `denyInsteadOfPrompting`, anything no rule or mode allows is
+refused rather than asked, so a pane with only the loop's rules refuses every edit its work needs.
+
 ```json
 {
   "permissions": {
@@ -669,9 +677,11 @@ allowed.
   keeps happening, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`, and whether the
   recycle hint spoke before the compaction (`grep CTXHINT ~/.claude/.lifecycle/lifecycle.log`): it needs the
   kijito-tools status line, which records the measured figure it reads.
-- **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
-  there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with
-  `--allow-loop`).
+- **It is stuck on a permission prompt.** Answer it, then add a rule so it does not stop there again. If it
+  is one of the loop's own commands, that is the list under [Unattended panes](#unattended-panes-permissions)
+  (or run the installer with `--allow-loop`). If it is the work's (an edit, its tests, its build), the loop's
+  list does not cover it: add a rule of your own, or run the pane with `--permission-mode acceptEdits` (or
+  auto mode) and `"denyInsteadOfPrompting": true`.
 - **The agent reports `inbox not set up`.** No inbox stream exists for its persona on this machine, so
   no mail wakes it. That is fine for the loop: the agent peeks at its mail at its own boundaries and
   carries on, and it never sets the inbox up itself (that is your one-time step). To set it up, run

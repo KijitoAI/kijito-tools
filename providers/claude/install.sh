@@ -429,6 +429,13 @@ fi
 echo "For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or"
 echo "\"denyInsteadOfPrompting\": true under permissions in ~/.claude/settings.json (Claude Code 2.1.319 or"
 echo "later): anything not allowed is then refused instead of waited on."
+# ⛔ THE LOOP'S RULES ARE NOT THE WORK'S (the fourth cold eval, stall 1). With only --allow-loop, a default-mode
+# pane stops on the first edit or test run of its task after a /clear, and under dontAsk or
+# denyInsteadOfPrompting every one of them is refused. Say so here, where the person chooses the setup.
+echo "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits,"
+echo "its test and build commands), or --permission-mode acceptEdits (or auto mode) together with"
+echo "\"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused,"
+echo "so a pane with only the loop's rules refuses every edit its work needs."
 
 # ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
 # ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and
