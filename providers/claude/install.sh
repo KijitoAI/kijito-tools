@@ -397,13 +397,26 @@ echo "⚠️  RESTART CLAUDE CODE NOW. Hooks, skills and the status line are rea
 echo "    a session that is already running will NOT see anything installed above, and the skills"
 echo "    will look missing rather than broken. Quit and relaunch before judging the install."
 echo "    (The context meter measures the session it runs in: ask your agent to run ~/.claude/myctx.sh.)"
+# The self-clear loop's own steps go in the list too (an opt-in, never pushed), before the payoff line:
+# a list that stopped at "set up Kijito" left a person who wanted the loop with no next step for it.
+_loop_step() {  # $1 = item number
+  echo "  $1. Only if you want the self-clear loop: paste $DEST/kijito-tools.CLAUDE.md.snippet into ~/.claude/CLAUDE.md,"
+  if [ "$ALLOW_LOOP" = 1 ]; then
+    echo "     then start tmux and run ~/.claude/claude-armed.sh (the loop's commands are allowed: --allow-loop)."
+  else
+    echo "     allow the loop's commands (run the installer again with --allow-loop), then in tmux: ~/.claude/claude-armed.sh"
+  fi
+  echo "     Guide: https://kijito.ai/docs/self-clearing"
+}
 echo
 echo "Next:"
 if [ "${KIJITO_CONNECTED:-0}" = 1 ]; then
   echo "  1. Start a new Claude Code session and type:  set up Kijito"
-  echo "  2. In a later session, ask:  what did I tell you to remember?"
+  _loop_step 2
+  echo "  3. In a later session, ask:  what did I tell you to remember?"
 else
   echo "  1. Connect Kijito (the claude mcp add command above), then start Claude Code and sign in with /mcp."
   echo "  2. In that new session, type:  set up Kijito"
-  echo "  3. In a later session, ask:  what did I tell you to remember?"
+  _loop_step 3
+  echo "  4. In a later session, ask:  what did I tell you to remember?"
 fi
