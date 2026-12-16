@@ -308,6 +308,12 @@ out=$(inst)
 grep -q -- '--allow-loop' <<<"$out" && grep -q 'permission-mode auto' <<<"$out" \
   && grn "a plain install says the loop needs its commands allowed, and the two ways" || red "plain install output does not name --allow-loop: $out"
 
+H2="$T/h2"; mkdir -p "$H2/.claude"; printf '{"permissions": {"allow": "Bash(npm test)"}}\n' > "$H2/.claude/settings.json"
+before=$(cat "$H2/.claude/settings.json")
+out=$( (cd "$T/proj" && env -u TMUX -u TMUX_PANE HOME="$H2" PATH="/usr/bin:/bin:${PATH}" bash "$REPO/providers/claude/install.sh" --allow-loop 2>&1) ); rc=$?
+[ "$rc" = 2 ] && grep -q 'is not a list' <<<"$out" && [ "$(cat "$H2/.claude/settings.json")" = "$before" ] \
+  && grn "--allow-loop over a permissions.allow that is not a list: refused (2), settings.json unchanged" || red "non-list allow: rc=$rc $out"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]

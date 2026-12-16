@@ -64,6 +64,12 @@ printf '{"statusLine": {"type": "command", "command": "bash /old/home/.claude/st
 inst "$H3" >/dev/null
 sl "$H3" | grep -qF "bash $H3/.claude/statusline-context.sh" && grn "an older copy of ours is updated to this install's path" || red "old ours: $(sl "$H3")"
 
+H4="$T/h4"; mkdir -p "$H4/.claude"
+printf '{"statusLine": {"type": "command", "command": "bash ~/bin/mine.sh; bash ~/.claude/statusline-context.sh"}}\n' > "$H4/.claude/settings.json"
+inst "$H4" >/dev/null
+sl "$H4" | grep -qF 'bash ~/bin/mine.sh; bash ~/.claude/statusline-context.sh' && grn "a command of the user's own that calls ours inside it is theirs: kept" \
+  || red "composite status line replaced: $(sl "$H4")"
+
 echo "myctx.sh with and without a recorded window:"
 H="$T/m"; mkdir -p "$H/.claude/projects/p" "$H/.claude/.lifecycle"
 ledger() { printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":%d,"cache_creation_input_tokens":0}}}\n' \

@@ -163,6 +163,11 @@ HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" --arg kc "bash $DEST
 # the permissions block is not touched at all.
 LOOP_JSON='[]'
 [ "$ALLOW_LOOP" = 1 ] && LOOP_JSON="$(jq -c '.allow' "$LOOP_RULES")"
+if [ "$ALLOW_LOOP" = 1 ] && ! jq -e '(.permissions // {}) | type == "object" and ((.allow // []) | type == "array")' "$SET_REAL" >/dev/null 2>&1; then
+  echo "ERROR: --allow-loop: permissions.allow in $SET_REAL is not a list, so the loop's rules cannot be added to it." >&2
+  echo "       settings.json was not changed (the scripts and skills above are installed). Fix that key and run again." >&2
+  exit 2
+fi
 LOOP_ADDED="$(jq -r --argjson loop "$LOOP_JSON" '$loop - ((.permissions.allow // []) | if type == "array" then . else [] end) | .[]' "$SET_REAL" 2>/dev/null || true)"
 # ⛔ THE STATUS LINE: OURS, OR THE USER'S OWN, NEVER SILENTLY REPLACED. This used to overwrite any
 # statusLine, although the README says the installer leaves your settings alone (the backup kept it, but
@@ -170,11 +175,15 @@ LOOP_ADDED="$(jq -r --argjson loop "$LOOP_JSON" '$loop - ((.permissions.allow //
 # unless --statusline. Keeping it has a cost the person should know about, because only our status line
 # records the window size myctx.sh divides by, so the install says so and how to switch.
 SL_OLD="$(jq -r 'if .statusLine == null then "" elif (.statusLine | type) == "object" then (.statusLine.command // (.statusLine | tostring)) else (.statusLine | tostring) end' "$SET_REAL" 2>/dev/null || true)"
-SL_KEEP=false
+# "Ours" is the exact shape this installer writes (bash <dir>/statusline-context.sh), so a command of
+# the user's own that merely calls our script inside a longer command line is theirs, and is kept.
+SL_OURS=0
 case "$SL_OLD" in
-  ''|*statusline-context.sh*) ;;
-  *) [ "$STATUSLINE_FORCE" = 1 ] || SL_KEEP=true ;;
+  *[\;\&\|\`\$\(\)\<\>]*) ;;                                     # a composite command: the user's own
+  "bash "*/statusline-context.sh) SL_OURS=1 ;;
 esac
+SL_KEEP=false
+[ -n "$SL_OLD" ] && [ "$SL_OURS" = 0 ] && [ "$STATUSLINE_FORCE" = 0 ] && SL_KEEP=true
 jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
   .statusLine = (if $keepsl then .statusLine
                  else {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0} end)
@@ -227,11 +236,8 @@ if [ "$SL_KEEP" = true ]; then
   echo "  CTX_WINDOW in the env block of settings.json (e.g. \"CTX_WINDOW\": \"200000\")."
   echo "  To use the kijito-tools status line instead, run the installer again with --statusline"
   echo "  (e.g. npx kijito-tools --statusline); settings.json is backed up first."
-elif [ "$STATUSLINE_FORCE" = 1 ] && [ -n "$SL_OLD" ] && [ -n "$BAK" ]; then
-  case "$SL_OLD" in
-    *statusline-context.sh*) ;;
-    *) echo "✓ --statusline: replaced your status line ($_sl_show) with kijito-tools'; yours is in $BAK" ;;
-  esac
+elif [ "$STATUSLINE_FORCE" = 1 ] && [ -n "$SL_OLD" ] && [ "$SL_OURS" = 0 ] && [ -n "$BAK" ]; then
+  echo "✓ --statusline: replaced your status line ($_sl_show) with kijito-tools'; yours is in $BAK"
 fi
 if [ "$ALLOW_LOOP" = 1 ]; then
   if [ -n "$LOOP_ADDED" ]; then
