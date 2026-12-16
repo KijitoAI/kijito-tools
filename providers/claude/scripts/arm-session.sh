@@ -23,7 +23,13 @@ if ! PANE=$(lc_self_pane); then
     echo "not armed (human-managed) — arming needs a tmux or wtmux pane."
     exit 0
   fi
-  echo "not in tmux or wtmux — autonomy needs a multiplexer pane; nothing armed."; exit 1
+  case "$action" in
+    on)          echo "not in tmux or wtmux — autonomy needs a multiplexer pane; nothing armed." ;;
+    off)         echo "not in tmux or wtmux — outside a multiplexer pane nothing is armed, so there is nothing to turn off." ;;
+    done|resume) echo "not in tmux or wtmux — '$action' marks a multiplexer pane, and this shell is not in one; nothing changed." ;;
+    *)           echo "usage: arm-session.sh [on|off|status|done|resume]"; exit 2 ;;
+  esac
+  exit 1
 fi
 marker="$KIJITO_LC_DIR/arm.$PANE"
 # Where KIJITO_AUTOCATCHUP=1 came from, for the one message that has to name it.
@@ -31,7 +37,7 @@ _env_source() {
   if [ "${KIJITO_ARMED_BY:-}" = claude-armed.sh ]; then
     echo "this claude was started by ~/.claude/claude-armed.sh, which sets it for the claude it launches"
   else
-    echo "claude-armed.sh did not start this claude, so it most likely comes from the env block of ~/.claude/settings.json, which arms every session"
+    echo "it comes from ~/.claude/claude-armed.sh (any version: older ones do not say so) or from the env block of ~/.claude/settings.json, which arms every session"
   fi
 }
 case "$action" in
@@ -81,7 +87,7 @@ EOF
             lc_log ARM "done FAILED pane=$PANE"; exit 1
           fi
           lc_log ARM "done pane=$PANE"
-          echo "WORK DONE (pane $PANE): the backup heartbeat stops nudging this pane. It stays armed and its inbox stays watched. When new work arrives: ~/.claude/arm-session.sh resume" ;;
+          echo "WORK DONE (pane $PANE): the backup heartbeat stops nudging this idle pane. It stays armed and its inbox stays watched. The heartbeat lifts this when the pane works again (and a self-clear lifts it); to lift it yourself: ~/.claude/arm-session.sh resume" ;;
   resume) lc_done_clear "$PANE"; lc_log ARM "resume pane=$PANE"
           echo "RESUMED (pane $PANE): the backup heartbeat nudges this pane again when it sits idle." ;;
   # status prints EVERY input — a status that reports only the marker gives the wrong answer in

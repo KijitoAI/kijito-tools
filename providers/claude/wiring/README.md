@@ -27,8 +27,10 @@ The backup heartbeat is what recovers it:
 `~/.claude/arm-session.sh done` (the CLAUDE.md snippet and the nudge text both say so). The heartbeat
 then logs `HEARTBEAT_SKIP … work marked done` once and stops nudging that idle pane, which it would
 otherwise do once per quiet window for as long as the pane stays idle. The pane stays armed, and the
-deaf-inbox nudge above still fires. `~/.claude/arm-session.sh resume` (or re-arming with `on`, or a new
-`claude-armed.sh` launch) turns the idle nudges back on (`HEARTBEAT_RESUME` in the log).
+deaf-inbox nudge above still fires. The idle nudges come back on (`HEARTBEAT_RESUME` in the log) as
+soon as the pane works again: once the pane has settled after `done`, any later change in its output
+lifts the marker, so a finished pane that picks up new work keeps this backup. A self-clear lifts it
+too, and so do `~/.claude/arm-session.sh resume`, re-arming with `on`, and a new `claude-armed.sh` launch.
 
 ⛔ **It never types into a menu.** Claude Code's folder-trust dialog has "No, exit" as an option, so an
 Enter sent there could end the session. If the pane shows the trust dialog, or any numbered selection

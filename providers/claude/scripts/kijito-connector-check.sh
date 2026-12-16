@@ -107,7 +107,10 @@ person="Kijito is not connected to Claude Code here, so memory cannot start. To 
 (or, for the Kijito plugin instead: $KC_PLUGIN)
 then restart Claude Code, type /mcp, choose kijito, sign in, and type: set up Kijito
 No Kijito account yet: https://kijito.ai/signup"
-agent="[kijito-tools connector check] No Kijito MCP server is configured for Claude Code on this machine (checked user and project MCP settings, enabled plugins and claude.ai connectors), so the kijito_* tools are most likely missing and the catch-up steps cannot run. If you have no kijito_* tools: skip the Kijito catch-up, and in your first reply tell the person, once, how to connect: run \`$KC_CMD\` in a terminal, then restart Claude Code, type /mcp, choose kijito, sign in, and type: set up Kijito (no account yet: https://kijito.ai/signup). If you do have kijito_* tools, ignore this note."
+# Factual statements, not orders: text phrased as out-of-band commands reads like an injection to a careful
+# agent (the hook documentation advises facts). What the person needs, and where it may not have reached
+# them, is stated; the agent decides.
+agent="[kijito-tools connector check] No Kijito MCP server is configured for Claude Code on this machine (checked: user and project MCP settings, enabled plugins, claude.ai connectors). Without one there are no kijito_* tools, so the Kijito catch-up steps above cannot run in this session. The way to connect: \`$KC_CMD\` in a terminal, then a restart of Claude Code, /mcp, kijito, sign in, then the request: set up Kijito (no account yet: https://kijito.ai/signup). That command was shown to the person as a hook message at session start; not every client shows hook messages, so the person may only learn it from your first reply. If kijito_* tools are present after all, this note does not apply."
 
 if [ "$src" = startup ]; then
   jq -n --arg p "$person" --arg a "$agent" \

@@ -345,13 +345,16 @@ mid-session and it runs `~/.claude/arm-session.sh on`. A plain `claude` session 
 
 - `~/.claude/arm-session.sh off` hands the pane back, including a pane `claude-armed.sh` launched: it
   removes the arm marker and writes a per-pane disarm marker that self-clear, the post-`/clear`
-  auto-send and the heartbeat all honour, whatever `KIJITO_AUTOCATCHUP` says. `on` (or a new
-  `claude-armed.sh` launch in that pane) lifts it. If the disarm marker cannot be written, `off` says
-  so and exits 3; then quit that claude and start plain `claude`.
+  auto-send and the heartbeat all honour, whatever `KIJITO_AUTOCATCHUP` says. It stays valid if the
+  session is renamed or the pane moves to another session. `on` (or a new `claude-armed.sh` launch in
+  that pane) lifts it. `off` exits 3 only when the environment arms the pane (`KIJITO_AUTOCATCHUP=1`)
+  and the disarm marker cannot be written; it says so, and then the way out is to quit that claude and
+  start plain `claude`.
 - `~/.claude/arm-session.sh done` tells the backup heartbeat the pane's work is finished, so it stops
   nudging the idle pane (otherwise it nudges about every 20 minutes for as long as the pane is idle).
-  The pane stays armed and its inbox stays watched. `~/.claude/arm-session.sh resume` turns the nudges
-  back on.
+  The pane stays armed and its inbox stays watched. The marker lifts itself when the pane works again
+  (its output changes after it had settled), and a self-clear lifts it too; `~/.claude/arm-session.sh
+  resume` lifts it by hand.
 - `~/.claude/arm-session.sh status` is read-only and answers for the session that runs it, from its own
   shell: `in_tmux=yes pane=%N` or `in_tmux=no`, then whether the pane is armed, disarmed or done. To decide whether a session is in tmux, use that or `$TMUX_PANE`, never a line in
 `~/.claude/.lifecycle/lifecycle.log`: every session on the machine writes to that log.

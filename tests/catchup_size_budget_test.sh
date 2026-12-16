@@ -143,7 +143,8 @@ check_build() {
   # ---- what the trimmed common case must still say ----
   out="$COMMON_OUT"
   local ev="/Users/username/.cache/kijito-inbox-monitor/events.$P.ndjson"
-  local arm="Bash(command=\"python3 -I '/Users/username/.claude/kijito-inbox-wait.py' --persona '$P' --events '$ev'\", run_in_background=true)"
+  # The installed waiter is written ~/.claude/..., exactly as the README's allow rule names it.
+  local arm="Bash(command=\"python3 -I ~/.claude/kijito-inbox-wait.py --persona '$P' --events '$ev'\", run_in_background=true)"
   if [ "$(grep -cF "$arm" <<<"$out")" = 1 ] && [ "$(grep -c 'Bash(command=' <<<"$out")" = 1 ]; then
     grn "$label: exactly one arm command, the background-Bash waiter on this persona's stream"
   else red "$label: the single exact arm command is missing or duplicated: $(grep 'Bash(' <<<"$out")"; bad=1; fi

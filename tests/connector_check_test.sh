@@ -43,8 +43,10 @@ grep -qF "$CMD" <<<"$sm" && grn "systemMessage (shown to the person) has the exa
 grep -q '/mcp' <<<"$sm" && grep -q 'set up Kijito' <<<"$sm" && grep -q 'https://kijito.ai/signup' <<<"$sm" \
   && grn "it says /mcp to sign in, then 'set up Kijito', and where to sign up" || red "systemMessage next steps: $sm"
 [ "$ev" = SessionStart ] && grn "hookSpecificOutput.hookEventName is SessionStart" || red "hookEventName: '$ev'"
-grep -qF "$CMD" <<<"$ac" && grep -q 'first reply' <<<"$ac" && grep -q 'ignore this note' <<<"$ac" \
-  && grn "additionalContext tells the agent to give the person the command in its first reply" || red "additionalContext: $ac"
+grep -qF "$CMD" <<<"$ac" && grep -q 'first reply' <<<"$ac" && grep -q 'does not apply' <<<"$ac" \
+  && grn "additionalContext gives the agent the command and says the person may only learn it from the first reply" || red "additionalContext: $ac"
+grep -qiE '(^|[.:] )(tell|skip|run|ignore|give) ' <<<"$ac" && red "additionalContext is phrased as orders: $ac" \
+  || grn "additionalContext is factual statements, not orders (the hook docs advise facts)"
 [ "${#sm}" -lt 10000 ] && [ "${#ac}" -lt 10000 ] && grn "both fields are under the 10,000-character hook cap (${#sm}, ${#ac})" || red "a field is over the hook cap"
 out=$(hook "$H" "$P" clear)
 if printf '%s' "$out" | jq -e '(has("systemMessage") | not) and (.hookSpecificOutput.additionalContext | length > 0)' >/dev/null 2>&1; then

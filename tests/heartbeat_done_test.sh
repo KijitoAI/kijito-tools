@@ -38,16 +38,17 @@ STREAM="$T/home/.kijito-monitor/$P0.jsonl"
 printf '{"event": "armed", "persona": "%s"}\n' "$P0" > "$STREAM"
 printf '%s\n' "$P0" > "$T/proj/.kijito_persona"
 
-# The fake armed session: it records every line typed into it and otherwise sits idle.
+# The fake armed session: it records every line typed into it and otherwise sits idle. The pane is 20 rows,
+# all inside the 40 the watchdog hashes, so output anywhere in it counts as a change.
 cat > "$T/agent.sh" <<'AGENT'
 #!/usr/bin/env bash
 echo "fake agent ready"
 while IFS= read -r line; do printf '%s\n' "$line" >> "$1/received"; echo "noted"; done
 AGENT
-tm new-session -d -s done -x 200 -y 50 -c "$T/proj" "bash '$T/agent.sh' '$T/state'"
+tm new-session -d -s done -x 200 -y 20 -c "$T/proj" "bash '$T/agent.sh' '$T/state'"
 PA=$(tm list-panes -t done -F '#{pane_id}' | head -1)
 inpane() { env -u WTMUX_PANE -u WTMUX_PID -u KIJITO_AUTOCATCHUP TMUX="$TM" TMUX_PANE="$PA" HOME="$T/home" KIJITO_LC_DIR="$LC" KIJITO_LC_LIB="$LIB" "$@"; }
-nudges() { grep -c 'Backup heartbeat' "$T/state/received" 2>/dev/null || echo 0; }
+nudges() { local n; n=$(grep -c 'Backup heartbeat' "$T/state/received" 2>/dev/null); echo "${n:-0}"; }
 wait_for() { local i=0; while [ "$i" -lt "$2" ]; do eval "$1" && return 0; sleep 1; i=$((i+1)); done; return 1; }
 start_wd() {
   env -u TMUX_PANE TMUX="$TM" HOME="$T/home" KIJITO_LC_DIR="$LC" KIJITO_AUTOCATCHUP=1 HEARTBEAT_POLL=1 HEARTBEAT_QUIET=2 \
@@ -74,6 +75,19 @@ grep 'Backup heartbeat' "$T/state/received" | head -1 | grep -q 'arm-session.sh 
   && grn "the nudge tells a finished agent to run arm-session.sh done" || red "the nudge does not name arm-session.sh done"
 grep 'Backup heartbeat' "$T/state/received" | head -1 | grep -q 'about 60% of your window' \
   && grn "the nudge names the self-clear target (about 60%)" || red "the nudge does not name the 60% target"
+for p in "${WDPIDS[@]}"; do kill "$p" 2>/dev/null; done; WDPIDS=()
+
+echo "a done pane that starts working again gets its nudges back without resume:"
+: > "$T/state/received"
+inpane bash "$ARM" done >/dev/null 2>&1
+start_wd
+sleep 4                                                # the done pane settles: its output is the baseline
+[ "$(nudges)" = 0 ] && grn "control: the settled done pane is not nudged" || red "a settled done pane was nudged"
+tm send-keys -t "$PA" -l -- "new work arrived"; tm send-keys -t "$PA" Enter     # the pane works again
+wait_for '[ ! -e "$LC/done.$PA" ]' 15 && grn "its output changed, so the heartbeat lifted the done marker" || red "the done marker outlived new work"
+grep -q "HEARTBEAT_RESUME target_pane=$PA the done pane is working again" "$LC/lifecycle.log" \
+  && grn "the lift is logged as HEARTBEAT_RESUME" || red "no HEARTBEAT_RESUME for the lift"
+wait_for '[ "$(nudges)" -ge 1 ]' 20 && grn "and when it goes idle again it is nudged (the backup is back)" || red "no nudge after the done pane worked again"
 for p in "${WDPIDS[@]}"; do kill "$p" 2>/dev/null; done; WDPIDS=()
 
 echo "a done pane whose inbox goes deaf still gets the deaf-inbox nudge:"

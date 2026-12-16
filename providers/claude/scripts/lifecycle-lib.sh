@@ -155,11 +155,13 @@ lc_pane_usable() {
 # provenance a fresh session landing on a low-numbered pane would silently INHERIT an arming
 # performed weeks ago by a different agent — and arming gates an IRREVERSIBLE `/clear`.
 # ★ THE FIX IS NOT A BETTER KEY, IT IS EVIDENCE IN THE CONTENT. Any key recycles eventually (pane
-# ids recycle; session NAMES recycle too — kill and recreate reuses the name). So the marker records
-# the SESSION FINGERPRINT it was written against, and `lc_marker_armed` re-derives that fingerprint
-# from the live tmux server on EVERY read. `#{session_created}` is immutable per session INSTANCE, so
-# a server restart or a recreated session yields a different value and the stale marker stops
-# validating — no GC required, and the check cannot be fooled by a coincidence of names.
+# ids recycle across server restarts; session NAMES recycle too — kill and recreate reuses the name). So
+# the marker records the fingerprint it was written against, and `lc_marker_armed` re-derives it from
+# the live tmux server on EVERY read. That is now the SERVER instance (#{pid} #{start_time},
+# see _lc_srv_fp below): within one server a pane id is never reused, so a server restart yields a
+# different value and the stale marker stops validating, while renaming the session or moving the pane
+# does not. Markers from older releases carry the session fingerprint (#{session_created} is immutable
+# per session instance) and are still validated that way — no GC required either way.
 # ⛔ FAIL CLOSED, DELIBERATELY: no file, an EMPTY (legacy, pre-provenance) file, an unreadable
 # fingerprint, a dead pane, or any mismatch ⇒ NOT ARMED. Not-armed is the safe state — an agent that
 # wants autonomy re-arms in one second, whereas a falsely-inherited arming gates a one-way wipe.
@@ -182,27 +184,58 @@ _lc_sess_fp() {                                          # "<session_name> <sess
   tmux display-message -p -t "$1" '#{session_name} #{session_created}' 2>/dev/null
 }
 
+# _lc_srv_fp <pane> -> "<server pid> <server start time>": the multiplexer SERVER INSTANCE that owns the
+# pane. Within one tmux server a pane id is never reused, so "pane id + server instance" names one pane
+# for its whole life: it survives renaming the session and moving the pane to another session, and a
+# server restart (when ids start again at %0) changes it. wtmux's session fingerprint above already IS
+# its server instance (pid + start time), so wtmux uses that.
+_lc_srv_fp() {
+  local fp
+  if _lc_wt_valid "${1:-}"; then _lc_sess_fp "$1"; return; fi
+  command -v tmux >/dev/null 2>&1 || return 1
+  fp=$(tmux display-message -p -t "$1" '#{pid} #{start_time}' 2>/dev/null) || return 1
+  case "$fp" in *[!0-9\ ]*|' '*|*' '|'') return 1 ;; esac      # exactly two numbers, or nothing
+  case "$fp" in *' '*) printf '%s\n' "$fp" ;; *) return 1 ;; esac
+}
+
 # _lc_fp_write <kind> <pane> / _lc_fp_valid <kind> <pane>: a per-pane marker file "<kind>.<pane>" that
-# carries the live session fingerprint, and the check that re-derives it on every read. The arm marker
-# is kind "arm"; the disarm marker (arm-session.sh off) and the done marker (arm-session.sh done) use
-# the same rule, so none of them can be inherited by a later session that lands on a recycled pane id.
+# carries the fingerprint of what it was written against, and the check that re-derives it on every read.
+# Kinds: "arm" (claude-armed.sh, arm-session.sh on), "disarm" (arm-session.sh off), "done"
+# (arm-session.sh done). None of them can be inherited by a later pane that lands on a recycled id.
+# ⛔ THE FINGERPRINT IS THE SERVER INSTANCE (server_pid + server_start), NOT THE SESSION. A session
+# fingerprint (session name + session_created) changed when the session was renamed or the pane moved
+# to another session: a DISARMED pane then silently re-armed through KIJITO_AUTOCATCHUP=1, and an armed
+# one silently disarmed. The session fields are still written, for the audit trail and so that a marker
+# written by an older release (session fields only) still validates the way it always did.
 _lc_fp_write() {                                         # $1 = kind, $2 = pane id (default: this pane)
-  local kind="$1" pane="${2:-$(lc_self_pane 2>/dev/null)}" fp at="$1_at"
-  [ "$kind" = arm ] && at=armed_at                       # the arm marker's bytes are unchanged
+  local kind="$1" pane="${2:-$(lc_self_pane 2>/dev/null)}" fp sfp at="$1_at"
+  [ "$kind" = arm ] && at=armed_at
   [ -n "$pane" ] || return 1
   lc_pane_alive "$pane" || return 1                      # enumerates; display-message alone exits 0 on a dead pane
   fp=$(_lc_sess_fp "$pane") || return 1
   case "$fp" in ''|' ') return 1 ;; esac
-  { echo "v=1"; echo "pane=$pane"
+  sfp=$(_lc_srv_fp "$pane") || sfp=""                    # unreadable: write the older, session-only shape
+  { echo "v=2"; echo "pane=$pane"
     echo "session=${fp% *}"; echo "session_created=${fp##* }"
+    [ -n "$sfp" ] && { echo "server_pid=${sfp% *}"; echo "server_start=${sfp##* }"; }
     echo "claude_session=${CLAUDE_CODE_SESSION_ID:-}"; echo "$at=$(lc_now)"
   } > "$KIJITO_LC_DIR/$kind.$pane" 2>/dev/null
 }
 
 _lc_fp_valid() {                                         # $1 = kind, $2 = pane id (default: this pane)
-  local kind="$1" pane="${2:-$(lc_self_pane 2>/dev/null || echo x)}" f fp want_s want_c
+  local kind="$1" pane="${2:-$(lc_self_pane 2>/dev/null || echo x)}" f fp want_s want_c want_p want_t
   f="$KIJITO_LC_DIR/$kind.$pane"
   [ -s "$f" ] || return 1                                # missing OR legacy zero-byte → fail closed
+  want_p=$(awk -F= '$1=="server_pid"{sub(/^[^=]*=/,"");print}' "$f" 2>/dev/null)
+  want_t=$(awk -F= '$1=="server_start"{print $2}' "$f" 2>/dev/null)
+  if [ -n "$want_p" ] && [ -n "$want_t" ]; then
+    lc_pane_alive "$pane" || return 1
+    fp=$(_lc_srv_fp "$pane") || return 1
+    [ -n "$fp" ] || return 1
+    [ "$want_p" = "${fp% *}" ] && [ "$want_t" = "${fp##* }" ]
+    return
+  fi
+  # A marker from an older release carries only the session fingerprint: validate it the way it always was.
   want_s=$(awk -F= '$1=="session"{sub(/^[^=]*=/,"");print}' "$f" 2>/dev/null)
   want_c=$(awk -F= '$1=="session_created"{print $2}' "$f" 2>/dev/null)
   [ -n "$want_c" ] || return 1

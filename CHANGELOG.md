@@ -27,17 +27,23 @@
 - **`claude-armed.sh` refuses to start outside tmux** (exit 4, with "start tmux first"); it used to start
   claude unarmed without a word. `KIJITO_ARMED_OUTSIDE_TMUX=1` launches anyway.
 - **`arm-session.sh off` works in a pane `claude-armed.sh` launched.** It writes a per-pane disarm marker
-  (same session fingerprint as the arm marker) that self-clear, the post-/clear auto-send and the heartbeat
-  honour over `KIJITO_AUTOCATCHUP=1`; `on` or a new armed launch lifts it. Where the marker cannot be written it
-  still refuses (exit 3), now naming the launcher and saying to quit that claude.
+  that self-clear, the post-/clear auto-send and the heartbeat honour over `KIJITO_AUTOCATCHUP=1`; `on` or a
+  new armed launch lifts it. Where the marker cannot be written while the environment arms the pane it still
+  refuses (exit 3), now naming the launcher and saying to quit that claude.
+- **Pane markers name the tmux server instance** (`#{pid} #{start_time}`), not the session: arm, disarm and
+  done markers now survive renaming the session and moving the pane to another session (a disarmed pane
+  used to re-arm, and an armed one to disarm), and a server restart still invalidates them. Markers written
+  by earlier releases (session fingerprint only) are validated as before.
 - **`arm-session.sh done` / `resume`.** A finished armed pane was nudged by the heartbeat about every 20
-  minutes forever; `done` stops the idle nudge until `resume` (the deaf-inbox nudge still fires). The nudge
-  and the snippet tell the agent to run it.
+  minutes forever; `done` stops the idle nudge (the deaf-inbox nudge still fires). It lifts itself: once the
+  pane has settled, any change in its output (new work) lifts it, and so does a self-clear; `resume` lifts it
+  by hand. The nudge and the snippet tell the agent to run it.
 - **SessionStart hook: the persona from `.kijito_persona` is used.** With a marker but no
   kijito-inbox-monitor installed, the hook said there was no marker and printed a `<persona>` template; it now
   names the persona, the `kijito-inbox-start.sh` command for it, and that the add-on is not installed. The
   catch-up line fills in `kijito_startup(persona="<the marker's persona>")`; with no marker it says no persona
-  is recorded and how to record one.
+  is recorded and how to record one. The installed waiter is written `python3 -I ~/.claude/kijito-inbox-wait.py`,
+  so the README's allow rule matches what the agent runs.
 - **Skills accept any Kijito tool prefix** (`mcp__kijito__*`, `mcp__plugin_kijito_kijito__*`,
   `mcp__claude_ai_Kijito_ai__*`); kijito-start no longer tells someone with working Kijito tools to add a
   second server.

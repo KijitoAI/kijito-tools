@@ -109,7 +109,7 @@ _stream_check() {
 }
 
 lc_log HEARTBEAT_START "pane=$PANE poll=${POLL}s quiet=$QUIET_CHECKS"
-last=""; unchanged=0; was_done=0
+last=""; unchanged=0; was_done=0; done_base=""; done_settled=0
 
 while true; do
   sleep "$POLL"
@@ -126,15 +126,35 @@ while true; do
 
   # ── DONE: `arm-session.sh done` says the pane's work is finished. Without this an armed pane whose work
   # is complete is nudged once per quiet window (about every 20 minutes) forever, each nudge costing a
-  # turn that ends in "nothing to do". A finished pane gets no IDLE nudge until `arm-session.sh resume`
-  # (or a re-arm) lifts the marker. The DEAF-INBOX nudge still fires: a finished pane must still hear mail.
+  # turn that ends in "nothing to do". A finished pane gets no IDLE nudge while it stays finished. The
+  # DEAF-INBOX nudge still fires: a finished pane must still hear mail.
+  # ⛔ AND "DONE" MUST NOT OUTLIVE THE QUIET IT DESCRIBES. A done pane that later picks up new work (mail
+  # woke it, a person typed) would otherwise lose this backup for good, and nothing reminds an agent to
+  # run `resume`. So once the pane has SETTLED after `done` (its output unchanged for one poll, which lets
+  # the agent's last reply finish), that output is the baseline; if it changes while the marker is set,
+  # the pane is working again: the marker is lifted and idle counting starts over.
   is_done=0; lc_pane_done "$PANE" && is_done=1
   if [ "$is_done" = 1 ] && [ "$st_alerted" != 1 ]; then
-    [ "$was_done" = 1 ] || lc_log HEARTBEAT_SKIP "target_pane=$PANE work marked done (arm-session.sh done); no idle nudges until arm-session.sh resume"
-    was_done=1; unchanged=0; last=""
+    cur="$(_pane_hash "$PANE")"
+    if [ "$was_done" != 1 ]; then
+      lc_log HEARTBEAT_SKIP "target_pane=$PANE work marked done (arm-session.sh done); no idle nudges until it works again or arm-session.sh resume"
+      was_done=1; done_base="$cur"; done_settled=0
+    elif [ -z "$done_base" ]; then
+      done_base="$cur"; done_settled=0                   # re-baseline after this watchdog's own nudge
+    elif [ "$done_settled" != 1 ]; then
+      if [ -n "$cur" ] && [ "$cur" = "$done_base" ]; then done_settled=1; else done_base="$cur"; fi
+    elif [ -n "$cur" ] && [ "$cur" != "$done_base" ]; then
+      lc_done_clear "$PANE"
+      lc_log HEARTBEAT_RESUME "target_pane=$PANE the done pane is working again (its output changed); done marker lifted, idle nudges back on"
+      was_done=0; done_base=""; done_settled=0; unchanged=0; last="$cur"
+      continue
+    fi
+    unchanged=0; last=""
     continue
   fi
-  if [ "$was_done" = 1 ] && [ "$is_done" = 0 ]; then lc_log HEARTBEAT_RESUME "target_pane=$PANE done marker gone; idle nudges back on"; was_done=0; fi
+  if [ "$was_done" = 1 ] && [ "$is_done" = 0 ]; then
+    lc_log HEARTBEAT_RESUME "target_pane=$PANE done marker gone; idle nudges back on"; was_done=0; done_base=""; done_settled=0
+  fi
 
   cur="$(_pane_hash "$PANE")"
   [ -n "$cur" ] || { unchanged=0; continue; }
@@ -218,4 +238,7 @@ while true; do
 
   unchanged=0
   last="$(_pane_hash "$PANE")"
+  # The nudge just changed the pane itself: a done pane (deaf-inbox nudge) re-settles before its output
+  # can count as new work.
+  done_base=""; done_settled=0
 done

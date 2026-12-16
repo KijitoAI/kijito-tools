@@ -150,13 +150,22 @@ _armed "$PROV" "$P" && ok "a marker written for THIS live session arms it" || no
 : > "$PROV/arm.$P"      # legacy: exists, zero bytes, no provenance
 _armed "$PROV" "$P" && no "a LEGACY zero-byte marker still arms (fail-open)" || ok "a legacy zero-byte marker does NOT arm (fail closed)"
 
-# The inheritance case: a well-formed marker for this pane id, stamped by a DIFFERENT session
-# instance. Same pane id, same session NAME — only #{session_created} differs, which is precisely
-# what a tmux server restart or a kill-and-recreate produces.
+# The inheritance case: a well-formed marker for this pane id, stamped against a DIFFERENT tmux server
+# instance. Pane ids are never reused within one server, so a recycled id means a restarted server: same
+# pane id, but #{start_time} differs, which is precisely what a restart produces.
 KIJITO_LC_DIR="$PROV" bash -c ". '$LIB'; lc_marker_write '$P'"
-awk -F= '$1=="session_created"{print "session_created=1"; next} {print}' "$PROV/arm.$P" > "$PROV/tmp" && mv "$PROV/tmp" "$PROV/arm.$P"
+grep -q '^server_start=' "$PROV/arm.$P" && ok "a new marker records the server instance" || no "no server_start in a new marker"
+awk -F= '$1=="server_start"{print "server_start=1"; next} {print}' "$PROV/arm.$P" > "$PROV/tmp" && mv "$PROV/tmp" "$PROV/arm.$P"
 _armed "$PROV" "$P" && no "an INHERITED marker (recycled pane id) still arms — the hazard is live" \
-                    || ok "an inherited marker (stale session fingerprint) does NOT arm"
+                    || ok "an inherited marker (another server instance) does NOT arm"
+# A marker written by an older release carries only the session fingerprint: it validates as it always
+# did, and its own inheritance case (another session instance) still fails closed.
+KIJITO_LC_DIR="$PROV" bash -c ". '$LIB'; lc_marker_write '$P'"
+grep -v '^server_' "$PROV/arm.$P" > "$PROV/tmp" && mv "$PROV/tmp" "$PROV/arm.$P"
+_armed "$PROV" "$P" && ok "an older session-fingerprint marker still arms its own session" || no "an older-format marker stopped arming"
+awk -F= '$1=="session_created"{print "session_created=1"; next} {print}' "$PROV/arm.$P" > "$PROV/tmp" && mv "$PROV/tmp" "$PROV/arm.$P"
+_armed "$PROV" "$P" && no "an older-format marker with a stale session fingerprint still arms" \
+                    || ok "an older-format marker with a stale session fingerprint does NOT arm"
 
 # And a marker for a pane that does not exist can never arm, however well-formed.
 KIJITO_LC_DIR="$PROV" bash -c ". '$LIB'; lc_marker_write '%99999'" && no "wrote a marker for a dead pane" || ok "refuses to stamp a marker for a dead pane"

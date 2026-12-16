@@ -75,10 +75,27 @@ out=$(inpane $LAUNCHER bash "$SC" 2>&1); rc=$?
 out=$(inpane $LAUNCHER bash "$SC" 2>&1); rc=$?
 [ "$rc" = 5 ] && grn "and the token was consumed: no second clear without a new QA pass" || red "second clear: rc=$rc $out"
 
-echo "a disarm marker from an earlier session does not stop a later one:"
+echo "renaming the session or moving the pane keeps it disarmed (the marker names the server instance):"
 inpane $LAUNCHER bash "$ARM" off >/dev/null 2>&1
-awk -F= '$1=="session_created"{print "session_created=1"; next} {print}' "$LC/disarm.$P" > "$LC/x" && mv "$LC/x" "$LC/disarm.$P"
-armed && grn "a disarm marker with another session's fingerprint is ignored" || red "a stale disarm marker disarmed a later session"
+tm rename-session -t disarm renamed
+armed && red "the disarmed pane RE-ARMED when its session was renamed" || grn "still disarmed after rename-session"
+tm new-session -d -s other -x 120 -y 30 "sleep 120"
+tm move-window -s renamed:0 -t other:7
+[ "$(tm display-message -p -t "$P" '#{session_name}')" = other ] && grn "fixture: the pane now lives in session 'other'" || red "fixture: move-window did not move the pane"
+armed && red "the disarmed pane RE-ARMED when it moved to another session" || grn "still disarmed after move-window into another session"
+
+echo "the arm and done markers survive the same moves:"
+inpane $LAUNCHER bash "$ARM" on >/dev/null 2>&1
+inpane bash "$ARM" done >/dev/null 2>&1
+tm rename-session -t other moved
+inpane bash -c ". '$LIB'; lc_marker_armed '$P'" && grn "the arm marker still arms after a rename (it used to fail closed)" || red "the arm marker stopped arming after a rename"
+inpane bash -c ". '$LIB'; lc_pane_done '$P'" && grn "the done marker still holds after a rename" || red "the done marker stopped holding after a rename"
+inpane bash "$ARM" resume >/dev/null 2>&1
+
+echo "a disarm marker from an earlier server instance does not stop a later one:"
+inpane $LAUNCHER bash "$ARM" off >/dev/null 2>&1
+awk -F= '$1=="server_start"{print "server_start=1"; next} {print}' "$LC/disarm.$P" > "$LC/x" && mv "$LC/x" "$LC/disarm.$P"
+armed && grn "a disarm marker from another server instance (a restart) is ignored" || red "a stale disarm marker disarmed a later server's pane"
 rm -f "$LC/disarm.$P"
 
 echo "when the disarm marker cannot be written, off refuses and says what works:"
@@ -87,7 +104,18 @@ out=$(inpane $LAUNCHER TMUX_PANE=%99999 bash "$ARM" off 2>&1); rc=$?
 grep -q 'claude-armed.sh' <<<"$out" && grep -q 'quit this claude session' <<<"$out" && grep -q 'STOP' <<<"$out" \
   && grn "the refusal names the launcher, says to quit that claude, and names the STOP switch" || red "refusal text: $out"
 out=$(inpane KIJITO_AUTOCATCHUP=1 TMUX_PANE=%99999 bash "$ARM" off 2>&1); rc=$?
-[ "$rc" = 3 ] && grep -q 'settings.json' <<<"$out" && grn "without the launcher it points at the env block of settings.json" || red "env-from-settings refusal: rc=$rc $out"
+[ "$rc" = 3 ] && grep -q 'settings.json' <<<"$out" && grep -q 'claude-armed.sh (any version' <<<"$out" \
+  && grn "without KIJITO_ARMED_BY (a pane launched before it existed) it names claude-armed.sh of any version, or settings.json" \
+  || red "env-from-settings refusal: rc=$rc $out"
+
+echo "outside any pane, each verb says what it did not do:"
+nomux() { env -u TMUX -u TMUX_PANE -u WTMUX_PANE -u WTMUX_PID HOME="$T/home" KIJITO_LC_DIR="$LC" KIJITO_LC_LIB="$LIB" bash "$ARM" "$@" 2>&1; }
+out=$(nomux off); rc=$?
+[ "$rc" = 1 ] && grep -q 'nothing to turn off' <<<"$out" && grn "off: nothing is armed outside a pane, nothing to turn off" || red "off outside a pane: rc=$rc $out"
+for v in done resume; do
+  out=$(nomux "$v"); rc=$?
+  [ "$rc" = 1 ] && grep -q "nothing changed" <<<"$out" && ! grep -q 'nothing armed' <<<"$out" && grn "$v outside a pane: nothing changed (not 'nothing armed')" || red "$v outside a pane: rc=$rc $out"
+done
 
 echo "a pane armed only by its marker (no environment):"
 inpane bash "$ARM" on >/dev/null 2>&1
@@ -105,6 +133,8 @@ grep -q 'done=yes' <<<"$out" && grep -q 'armed (autonomous)' <<<"$out" && grep -
 inpane bash "$QP" >/dev/null 2>&1
 out=$(inpane bash "$SC" 2>&1); rc=$?
 [ "$rc" = 0 ] && grn "a done pane can still self-clear (done is not a gate)" || red "self-clear on a done pane: rc=$rc $out"
+[ ! -e "$LC/done.$P" ] && grn "the self-clear lifted the done marker (the next session keeps the heartbeat)" || red "done survived a self-clear"
+inpane bash "$ARM" done >/dev/null 2>&1
 out=$(inpane bash "$ARM" resume 2>&1); rc=$?
 [ "$rc" = 0 ] && [ ! -e "$LC/done.$P" ] && grn "resume removes the done marker" || red "resume: rc=$rc $out"
 inpane bash "$ARM" done >/dev/null 2>&1; inpane bash "$ARM" on >/dev/null 2>&1

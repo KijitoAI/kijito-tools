@@ -403,10 +403,16 @@ if [ -n "${_stale_only:-}" ] && command -v kijito_host_is_windows >/dev/null 2>&
 _shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 _wait_py="$_kjt_dir/kijito-inbox-wait.py"
 [ -f "$_wait_py" ] || _wait_py="$HOME/.claude/kijito-inbox-wait.py"
+# The installed waiter is written ~/.claude/kijito-inbox-wait.py, as the skills write it, so ONE allow rule
+# (README: `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)`) matches what the agent runs. Any other
+# location (a repo copy under test) is printed as a quoted absolute path.
+# shellcheck disable=SC2088  # the ~ is meant literally: the agent's shell expands it
+if [ "$_wait_py" = "$HOME/.claude/kijito-inbox-wait.py" ]; then _wait_cmd='~/.claude/kijito-inbox-wait.py'
+else _wait_cmd=$(_shq "$_wait_py"); fi
 _mon_filter="grep --line-buffered -E '\\\"event\\\": ?\\\"(new|alert|recovered|state_corrupt|baseline_skipped|seed_ahead|replay_capped|persona_added|still_unread)\\\"'"
 _arm_how() {  # $1 = the waiter's argument list, $2 = the persona for the inbox read, $3 = the Monitor's stream
   cat <<ARMHOW
-  Bash(command="python3 -I $(_shq "$_wait_py") $1", run_in_background=true)
+  Bash(command="python3 -I $_wait_cmd $1", run_in_background=true)
 EACH TIME IT WAKES YOU: RE-ARM IT FIRST (the same call), THEN read the inbox with
 kijito_hive_inbox(persona="$2", unread_only=true, mark_read=false). Exit 2 = NO STREAM: nothing writes
 your stream; its line says how to start the producer. More: the waiter's --help.
@@ -420,7 +426,7 @@ cat <<EOF
 
 [INBOX WAKE — only OLD tails on your stream; they may be leaked orphans] Tailing $_events: pid(s) $_armed.$_stale_note
 The waiter (Bash, run_in_background=true; re-arm it after each wake):
-  python3 -I $(_shq "$_wait_py") --persona $(_shq "$_persona") --events $(_shq "$_events")
+  python3 -I $_wait_cmd --persona $(_shq "$_persona") --events $(_shq "$_events")
 $_prod
 EOF
 elif [ -n "$_stream_known" ] && [ -n "$_armed" ]; then
@@ -448,6 +454,13 @@ elif [ -n "$_persona" ]; then
 # is not installed yet. This branch used to share the no-marker text, so a folder WITH a marker was told
 # it had none (whenever kijito-inbox-monitor was absent) and was shown a <persona> placeholder.
 _start="$_kjt_dir/kijito-inbox-start.sh"; [ -f "$_start" ] || _start="$HOME/.claude/kijito-inbox-start.sh"
+# The Monitor fallback names the stream file. With no producer to ask, the persona goes into the name
+# only when the producer's rule (casefold, then [alnum._-] kept) cannot change it: plain lowercase
+# letters, digits, dot, dash, underscore. Anything else stays a <persona> placeholder, never a guess.
+case "$_persona" in
+  *[!abcdefghijklmnopqrstuvwxyz0123456789._-]*) _mon_events="$_events_tmpl" ;;
+  *) _mon_events="${_events_tmpl//<persona>/$_persona}" ;;
+esac
 if [ -z "$_km_bin" ] && [ "$_prc" != 0 ]; then
   _prod="inbox-monitor producer: not installed — the inbox add-on (kijito-inbox-monitor) is not on this machine, so nothing collects this persona's mail yet."
 fi
@@ -457,7 +470,7 @@ cat <<EOF
 inbox stream for it exists here yet. To start the inbox and prove it with a real message (it names
 anything missing): $(_shq "$_start") --persona $(_shq "$_persona")
 Once that runs, arm exactly one inbox waiter:
-$(_arm_how "--persona $(_shq "$_persona")" "$_persona" "$_events_tmpl")
+$(_arm_how "--persona $(_shq "$_persona")" "$_persona" "$_mon_events")
 $_prod
 EOF
 else
