@@ -340,9 +340,9 @@ re-armed. The SessionStart hook and the `kijito-start` skill instead have the ag
 has no time limit, and the exit is what wakes the session. The agent re-arms it first and then reads the
 inbox, so mail that arrives in between is in that read. A source-DOWN alert that recovers within
 `--grace` seconds (default 600) wakes nobody; `--grace 0` wakes on every alert. Exit `2` means no stream
-(nothing is collecting the persona's mail; the line names a supervisor's restart command, or, with no
-supervisor, says that starting one is your step and that the agent should not re-arm), and `4` means
-another waiter already watches the stream.
+(nothing is collecting the persona's mail; with a supervisor the line names its restart command as your call,
+and with none it says that starting one is your step; either way the agent does not re-arm until it runs), and
+`4` means another waiter already watches the stream.
 
 Three hops, and the verdict names the one that broke: **producer** (a producer runs *and covers this
 persona*, not a sibling's) · **stream** (the message actually lands in this persona's event file) ·
@@ -656,7 +656,9 @@ working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still
 and the producer survives `/clear`, so the loop never needs it; every text the agent reads names it only
 as the person's step), `ps -eo pid,etime,command |
 grep …` and `kill <pid>` for stacked inbox consumers, restarting the inbox producer (`systemctl --user …`,
-`launchctl kickstart …`), and writing the project `CLAUDE.md` (optional: the current-state note is
+`launchctl kickstart …`; that is the person's call: attended, the agent tells them the command or runs it with
+their approval, and unattended it writes `inbox producer down` in its report and carries on), and writing the
+project `CLAUDE.md` (optional: the current-state note is
 designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too).
 Every Kijito tool the loop does not name still asks too, and these five on purpose: `kijito_admin`
 (admin deletes and suspensions), `kijito_api_key` (minting and revoking keys), `kijito_configure` (memory
@@ -700,6 +702,12 @@ allowed.
   reboot. The loop carries on and the agent peeks at its mail itself. Run
   `~/.claude/kijito-inbox-start.sh --persona <name>` again yourself, or put the producer under a supervisor
   (see [Proving the inbox wake path](#proving-the-inbox-wake-path)).
+- **The agent reports `inbox producer down`.** A supervisor (launchd or systemd) has the inbox producer
+  installed, and it is not running. Restarting it is your call, since the loop's allow list leaves
+  `systemctl --user …` and `launchctl kickstart …` to prompt on purpose: run the command the agent names
+  (`launchctl kickstart -k gui/$(id -u)/com.kijito.inbox-monitor`, or
+  `systemctl --user restart kijito-inbox-monitor@<name>`), or approve it when the agent asks. Meanwhile the
+  agent peeks at its mail itself and carries on.
 - **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
   of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
   `~/.claude/arm-session.sh --pane %N off`; run by the claude in another pane, whose own pane was not

@@ -48,6 +48,15 @@
   the same, and the README's "Proving the inbox wake path" says that a producer started by
   `kijito-inbox-start.sh` stops at logout or reboot and how to supervise one (the monitor's launchd template or
   systemd user unit), with a troubleshooting entry for `inbox not running`.
+- **A supervised producer that is down is the person's to restart.** `kijito-start` told the agent to "restart
+  THAT" (`systemctl --user …` / `launchctl kickstart …`), and the hook's producer lines and the waiter's NO
+  STREAM line put "Start it:" or "until restarted:" in front of the command, while the loop's allow list leaves
+  both to prompt on purpose: an unattended pane that obeyed stopped on a permission menu. All of them now say
+  the same (the lib's `kijito_supervised_down_step`): restarting it is the person's call; if someone is
+  attending, tell them the one command, or run it if they approve the prompt; unattended, write
+  "inbox producer down" in the report and do not run it; either way peek at the mail at your own boundaries and
+  carry on, and never start a second, unsupervised producer beside it. Neither command was added to the allow
+  list. `tests/loop_permissions_test.sh` part G pins it on the hook, the waiter, `kijito-start` and the lib.
 
 ## 0.2.28
 

@@ -24,6 +24,12 @@
 #      persona marker and no stream, with no stream and the monitor installed, and with a stream and no
 #      producer; on the waiter's no-stream line, the lib's sentence, the skills, the snippet, the autosend
 #      prompt and the heartbeat's nudges. Controls: the 0.2.27 wording of each fails, the person's step passes.
+#   G. a SUPERVISED producer that is down is the person's to restart: every text that names systemctl/launchctl
+#      for it (the hook's producer lines, the waiter's NO STREAM line, kijito-start, the lib) makes it the person's
+#      call (attended: tell them, or run it with their approval; unattended: "inbox producer down" in the report,
+#      peek, carry on), never "restart THAT" / "Start it: <command>" (the fourth cold eval: the allow list leaves
+#      those to prompt on purpose, so an unattended pane told to restart one stopped on a menu), and no rule in
+#      the list matches either command.
 #   D. the installer writes no permission rule without --allow-loop, and with it appends exactly the list
 #      (keeping the user's rules and their order, no duplicates on a re-run), and says once that the rules
 #      apply to every session and that kijito_persona also allows retire, merge and rename;
@@ -688,6 +694,76 @@ printf '%s\n' 'Backup heartbeat: this pane has been idle. Make sure your wake-ca
 for c in snippet:old-snippet heartbeat:old-nudge; do
   python3 "$T/arm.py" "${c%%:*}=$T/out/ctl-${c#*:}.txt" >/dev/null && red "control: the 0.2.27 wording (${c#*:}) passes the arm check" \
     || grn "control: the 0.2.27 wording (${c#*:}) fails the arm check"
+done
+
+echo "G. a supervised producer that is down: restarting it is the person's call"
+# A systemd user unit is installed for the persona (a systemctl that lists one), and no producer runs.
+mkdir -p "$T/shims-sd"; cp "$T/shims/"* "$T/shims-sd/"
+cat > "$T/shims-sd/systemctl" <<'SHIM'
+#!/usr/bin/env bash
+case "$*" in *list-unit-files*kijito-inbox-monitor*) echo "kijito-inbox-monitor@.service indirect enabled"; exit 0 ;; esac
+exit 1
+SHIM
+chmod +x "$T/shims-sd/systemctl"
+mkdir -p "$T/inst/.local/state/kijito-inbox-monitor"
+printf '{"event": "armed", "persona": "alice"}\n' > "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
+hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor" PATH="$T/shims-sd:/usr/bin:/bin:${PATH}" > "$T/out/hook-sup-stream.txt"
+rm -f "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
+hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor" PATH="$T/shims-sd:/usr/bin:/bin:${PATH}" > "$T/out/hook-sup-nostream.txt"
+(cd "$T/proj" && env -u CLAUDE_PROJECT_DIR -u KIJITOMON_BIN HOME="$T/inst" PATH="$T/shims-sd:/usr/bin:/bin:${PATH}" \
+   python3 -I "$T/inst/.claude/kijito-inbox-wait.py" --persona alice --events "$T/inst/no-such-stream.ndjson" > "$T/out/waiter-sup.txt" 2>&1); rc=$?
+[ "$rc" = 2 ] && grn "waiter, supervised producer down, no stream: exit 2" || red "waiter (supervised): rc=$rc $(cat "$T/out/waiter-sup.txt")"
+for sup in systemd launchd task; do
+  (env -u CLAUDE_PROJECT_DIR HOME="$T/inst" bash -c '. "$1"; kijito_supervised_down_step "$2" alice' _ "$T/inst/.claude/kijito-persona-lib.sh" "$sup") \
+    > "$T/out/lib-sup-$sup.txt" 2>&1
+done
+cat > "$T/sup.py" <<'PY'
+import re, sys
+# sup.py <label>=<file> ...: every mention of a supervisor's restart command must sit in text that makes it the
+# PERSON's call and names the unattended report, with no order in front of it. Prints ok/FAIL lines and a COUNT.
+MENTION = re.compile(r"systemctl --user (?:restart|enable --now) kijito-inbox-monitor@|launchctl kickstart -k |schtasks /Run ")
+ORDER = re.compile(r"(?:restart THAT\W*|\b(?:start it|start one|run|restart the producer|restarted|until restarted)\s*:\s*[`'\"(]?\s*)$", re.I)
+bad = 0
+for arg in sys.argv[1:]:
+    label, path = arg.split("=", 1)
+    text = open(path, encoding="utf-8").read()
+    n = 0
+    for m in MENTION.finditer(text):
+        n += 1
+        win = " ".join(text[max(0, m.start() - 700):m.end() + 700].split())
+        lead = " ".join(text[max(0, m.start() - 60):m.start()].split())
+        ok = ("person's call" in win and "inbox producer down" in win and "mark_read=false" in win
+              and not ORDER.search(lead))
+        bad += 0 if ok else 1
+        print(("ok    " if ok else "FAIL  ") + "[%s] the person's call, \"inbox producer down\" unattended: …%s" % (label, " ".join(text[max(0, m.start() - 90):m.end() + 40].split())))
+    print("COUNT %s %d" % (label, n))
+sys.exit(1 if bad else 0)
+PY
+python3 "$T/sup.py" "hook(supervised, stream, down)=$T/out/hook-sup-stream.txt" "hook(supervised, no stream)=$T/out/hook-sup-nostream.txt" \
+  "waiter(supervised, no stream)=$T/out/waiter-sup.txt" "kijito-start=$CL/skills/kijito-start/SKILL.md" \
+  "lib(systemd)=$T/out/lib-sup-systemd.txt" "lib(launchd)=$T/out/lib-sup-launchd.txt" "lib(task)=$T/out/lib-sup-task.txt" > "$T/out/g.txt"
+while IFS= read -r l; do case "$l" in COUNT*) ;; *) echo "  $l" ;; esac; done < "$T/out/g.txt"
+pass=$((pass + $(grep -c '^ok ' "$T/out/g.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/g.txt")))
+for src in "hook(supervised, stream, down)" "hook(supervised, no stream)" "waiter(supervised, no stream)" "kijito-start" "lib(systemd)" "lib(launchd)" "lib(task)"; do
+  n=$(grep -F "COUNT $src " "$T/out/g.txt" | awk '{print $NF}')
+  [ "${n:-0}" -ge 1 ] && grn "[$src] names the restart command ($n mention(s); the scan is not blind)" || red "[$src] names no restart command"
+done
+grep -q "producer: DOWN" "$T/out/hook-sup-stream.txt" && grep -q 'systemctl --user enable --now kijito-inbox-monitor@alice' "$T/out/hook-sup-stream.txt" \
+  && grn "hook, supervised: still DOWN, still the supervisor's own command" || red "hook, supervised: $(grep 'producer:' "$T/out/hook-sup-stream.txt")"
+grep -q 'do not re-arm this waiter' "$T/out/waiter-sup.txt" && ! grep -q 'Start it:' "$T/out/waiter-sup.txt" \
+  && grn "waiter, supervised: no \"Start it:\", and do not re-arm until it runs" || red "waiter, supervised: $(cat "$T/out/waiter-sup.txt")"
+# Neither command is allowed by the list, whatever its arguments: the person approves it, or runs it.
+ctl=$(printf 'x\t%s\nx\t%s\nx\t%s\n' "systemctl --user restart kijito-inbox-monitor@alice" "systemctl --user enable --now kijito-inbox-monitor@alice" \
+      "launchctl kickstart -k gui/501/com.kijito.inbox-monitor" | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')
+[ "$ctl" = 3 ] && grn "no rule in the list matches systemctl --user restart/enable or launchctl kickstart (they still prompt)" \
+  || red "a rule in the list matches a supervisor restart ($ctl of 3 refused)"
+# Controls: the 0.2.28 wordings fail the check.
+printf '%s\n' '**If a supervised producer is installed for your persona, restart THAT** (`systemctl --user restart kijito-inbox-monitor@<P>` on systemd).' > "$T/out/ctl-sup-skill.txt"
+printf '%s\n' 'inbox-monitor producer: DOWN — no events will arrive until restarted: systemctl --user enable --now kijito-inbox-monitor@alice' > "$T/out/ctl-sup-hook.txt"
+printf '%s\n' "kijito-inbox-wait: NO STREAM (x) - the inbox producer is not running for 'alice', so nothing could ever wake you. Start it: launchctl kickstart -k gui/\$(id -u)/com.kijito.inbox-monitor - then arm this waiter again." > "$T/out/ctl-sup-waiter.txt"
+for c in sup-skill sup-hook sup-waiter; do
+  python3 "$T/sup.py" "$c=$T/out/ctl-$c.txt" >/dev/null && red "control: the 0.2.28 wording ($c) passes the check" \
+    || grn "control: the 0.2.28 wording ($c) fails the check"
 done
 
 echo

@@ -30,10 +30,12 @@ EXIT CODES (each one prints a single first line that says what happened):
   0  a wake-worthy event arrived; the first line is the event (truncated)
   1  the waiter could not keep watching (tail missing or exited, bad arguments)
   2  NO STREAM: nothing is writing this persona's events, so nothing could ever wake you. With a
-     supervisor installed the line names its restart command; with none, starting a producer is
-     the person's step (kijito-inbox-start.sh), never yours: do not re-arm, peek at your mail with
-     kijito_hive_inbox(mark_read=false) and carry on. (tail -F on a missing file waits forever,
-     and that silence would look exactly like "no mail".)
+     supervisor installed the line names its restart command as the person's call (attended, tell
+     them or run it with their approval; unattended, "inbox producer down" in your report); with
+     none, starting a producer is the person's step (kijito-inbox-start.sh), never yours. Either
+     way, do not re-arm until it runs, peek at your mail with kijito_hive_inbox(mark_read=false) and
+     carry on. (tail -F on a missing file waits forever, and that silence would look exactly like
+     "no mail".)
   3  --max-wait elapsed with nothing to wake on
   4  another kijito-inbox-wait already waits on this stream: the inbox is watched, arm nothing
   5  the process that started this waiter went away (its session ended, or it was run with a
@@ -131,13 +133,26 @@ _PERSON_STEP = ("Starting it is the person's step, never an agent's (it sends th
 
 
 def _no_stream_advice(persona):
-    """What follows "nothing could ever wake you": a supervisor's restart command, or the person's step."""
+    """What follows "nothing could ever wake you": a supervisor's restart command as the person's call, or the
+    person's step.
+
+    A supervised producer that is down is restarted with systemctl/launchctl, which the self-clear loop's allow list
+    leaves to prompt on purpose: an unattended pane told "Start it: <command>" stopped on a permission menu nobody
+    answers (the fourth cold eval, 2026-12-16). So the lib's kijito_supervised_down_step: attended, tell the person
+    or run it with their approval; unattended, "inbox producer down" in the report, peek and carry on.
+    """
     p = persona or "<persona>"
     sup = _lib_call("kijito_supervisor_for", p)
     if sup and sup != "manual":
-        hint = _lib_call("kijito_restart_hint", sup, p)
-        if hint:
-            return "Start it: %s - then arm this waiter again." % hint
+        step = _lib_call("kijito_supervised_down_step", sup, p)
+        if not step:
+            hint = _lib_call("kijito_restart_hint", sup, p)
+            if hint:
+                step = ("Restarting it is the person's call: if someone is attending, tell them the one command (%s), "
+                        "or run it if they approve the prompt; unattended, write \"inbox producer down\" in your report "
+                        "and do not run it." % hint)
+        if step:
+            return "%s Until it runs again, do not re-arm this waiter; once it does, arm it again." % step
     step = (_lib_call("kijito_restart_hint", "manual", p) if sup else None) or _PERSON_STEP % shlex.quote(p)
     return ("%s Until it runs, do not re-arm this waiter: peek at your mail with kijito_hive_inbox(persona=%s, "
             "unread_only=true, mark_read=false) and carry on." % (step, json.dumps(p)))
