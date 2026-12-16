@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The post-publish README check waits for the registry.** npm accepts a publish minutes before its CDN
+  serves the tarball (about 2.5 minutes for 0.2.26 and 5.5 for 0.2.27), and `check-readme-parity.py
+  --published` gave up after about 2.5, so the publish-npm run of both releases ended red although both
+  published correctly. Each registry fetch now keeps trying for 10 minutes (`--wait <seconds>` overrides it)
+  and says how long it waited when it fails.
+
 ## 0.2.27
 
 - **Vendored inbox monitor re-imported** (kijito-inbox-monitor a10d9f49 = v0.6.3: docs, and its

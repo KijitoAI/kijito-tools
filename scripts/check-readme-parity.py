@@ -10,9 +10,12 @@ packaging step that picks up the wrong file would go unseen. This makes the comp
       or an sdist (*.tar.gz: PKG-INFO body and the README.md it ships). Exit 0 when every one carries
       the README byte for byte, 1 when any differs or has none, 2 on bad usage.
   check-readme-parity.py [--readme README.md] --published <version> [--only npm|pypi] [--package kijito-tools]
+                         [--wait <seconds>]
       The released artifacts on the registries (read-only GETs): the npm tarball of that version and
       PyPI's description of it. Run at the release tag, after publishing, so README.md is the tag's.
       --only limits it to one registry (each publish workflow checks the one it published to).
+      A registry can take minutes to serve a version it has accepted, so each fetch keeps trying for
+      --wait seconds (default 600) before it fails.
 
 The metadata body is compared after removing trailing newlines on both sides (the metadata format
 does not keep them); everything else must match exactly.
@@ -70,17 +73,28 @@ def readmes_from_artifact(path):
     raise SystemExit("unknown artifact type (want .tgz, .whl or .tar.gz): " + path)
 
 
-def get(url, tries=6):
-    last = None
-    for i in range(tries):
+# How long --published keeps asking a registry for a version it does not serve yet. npm accepts a publish
+# before its CDN serves the tarball: for 0.2.26 and 0.2.27 the tarball 404'd for about 2.5 and 5.5 minutes
+# after `npm publish` returned, so a ~2.5-minute budget turned two good releases red. --wait overrides it.
+WAIT_SECONDS = 600
+
+
+def get(url, wait=None):
+    wait = WAIT_SECONDS if wait is None else wait
+    deadline, last, i = time.monotonic() + wait, None, 0
+    while True:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.read()
-        except Exception as e:  # registries take a little while to show a new version
+        except Exception as e:  # registries take a while to show a new version
             last = e
-            time.sleep(min(10 * (i + 1), 30))
-    raise SystemExit("could not fetch %s: %s" % (url, last))
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(10 * (i + 1), 30, left))
+            i += 1
+    raise SystemExit("could not fetch %s after waiting %ds: %s" % (url, wait, last))
 
 
 def readmes_published(version, package, only=None):
@@ -103,6 +117,7 @@ def first_difference(a, b):
 
 
 def main(argv):
+    global WAIT_SECONDS
     readme, mode, rest, package, only = "README.md", None, [], "kijito-tools", None
     i = 0
     while i < len(argv):
@@ -113,6 +128,8 @@ def main(argv):
             package = argv[i + 1]; i += 2; continue
         if a == "--only" and i + 1 < len(argv) and argv[i + 1] in ("npm", "pypi"):
             only = argv[i + 1]; i += 2; continue
+        if a == "--wait" and i + 1 < len(argv) and argv[i + 1].isdigit():
+            WAIT_SECONDS = int(argv[i + 1]); i += 2; continue
         if a in ("--packages", "--published"):
             mode = a; i += 1; continue
         rest.append(a); i += 1
