@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.27
 
+- **Vendored inbox monitor re-imported** (kijito-inbox-monitor a10d9f49 = v0.6.3: docs, and its
+  release gate fixed for a C locale; no behaviour change in the monitor itself).
 - **`kijito-inbox-start.sh` sends your key only where you said.** It sends a key file to an API base and
   leaves a producer sending it, and it took both from `--token-file` and `--api-base` (or the environment),
   checking only that the base was an http(s) URL: one command, which a prompt-injected agent can write, could
