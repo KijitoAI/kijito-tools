@@ -9,7 +9,9 @@
 #                        (from a second pane, or a plain terminal: `arm-session.sh --pane %3 off`)
 # Exit: 0 done · 1 not in a pane / the pane did not answer · 2 usage or no such pane · 3 `off` could not
 # disarm a pane its environment arms · 4 this shell is not a Claude Code session, so it would have acted
-# on its own pane rather than an agent's: nothing changed, and the text names the --pane command.
+# on its own pane rather than an agent's: nothing changed, and the text names the --pane command · 5 a
+# Claude Code session asked to arm ANOTHER pane (`--pane <other> on`): refused, nothing changed · 6 `off`
+# in a pane that was not armed: nothing changed, and the text lists the armed panes.
 # Resolve the shared lib NEXT TO THIS SCRIPT so the repo copy is runnable/testable in place, and
 # fall back to the installed location for a stray single-file copy. KIJITO_LC_LIB overrides both.
 _kjt_lib="${KIJITO_LC_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lifecycle-lib.sh}"
@@ -111,6 +113,26 @@ if [ "$OTHER" = 0 ]; then
     fi
   fi
 fi
+# ⛔ A CLAUDE CODE SESSION NEVER ARMS ANOTHER PANE. With the loop's allow rule an agent runs this script
+# without a prompt, and --pane reaches every pane on the server: arming a person's plain `claude` pane would
+# turn on the post-/clear autosend there. Nothing legitimate needs it (claude-armed.sh writes its own
+# marker; a session arms its own pane without --pane). Stopping a pane (off, done) is the safe direction, so
+# it stays allowed from a session, and lifecycle.log records which pane did it to which.
+if [ "$OTHER" = 1 ] && [ -n "$SELF" ] && [ "$action" != status ]; then
+  lc_caller_session "$SELF"; _cs=$?
+  if [ "$_cs" = 0 ]; then
+    if [ "$action" = on ]; then
+      {
+        echo "arm-session: refused, nothing changed. This is the Claude Code session in pane $SELF, and a session never"
+        echo "arms another pane ($PANE). Arm a pane from its own session (~/.claude/arm-session.sh on), or launch it"
+        echo "with ~/.claude/claude-armed.sh."
+      } >&2
+      lc_log ARM "on REFUSED pane=$PANE caller_pane=$SELF caller=claude-session (a session never arms another pane)"
+      exit 5
+    fi
+    lc_log ARM "$action pane=$PANE caller_pane=$SELF caller=claude-session (another pane's session)"
+  fi
+fi
 marker="$KIJITO_LC_DIR/arm.$PANE"
 _pflag=""; [ "$OTHER" = 1 ] && _pflag=" --pane $PANE"
 # Where KIJITO_AUTOCATCHUP=1 came from, for the one message that has to name it.
@@ -128,19 +150,23 @@ _env_source() {
 # (HEARTBEAT_WATCH_PID): it exits when that session ends, so it never outlives the claude it watches and
 # never types into the shell left behind. tmux only, as in claude-armed.sh. KIJITO_HEARTBEAT=0 opts out.
 _heartbeat() {
-  local hb
+  local hb _sock
   case "$PANE" in wtmux-*) return 0 ;; esac
   if [ "${KIJITO_HEARTBEAT:-1}" = "0" ]; then echo "  No backup heartbeat: KIJITO_HEARTBEAT=0."; return 0; fi
-  if lc_heartbeat_running "$PANE"; then echo "  A backup heartbeat already watches pane $PANE."; return 0; fi
+  _sock=$(lc_tmux_socket "$PANE" 2>/dev/null) || _sock=""
+  if lc_heartbeat_running "$PANE" "$_sock"; then echo "  A backup heartbeat already watches pane $PANE."; return 0; fi
+  # No "start one by hand" line: a heartbeat started without HEARTBEAT_WATCH_PID outlives the claude it
+  # watches, which is exactly what this step was changed to avoid.
   if [ "$OTHER" = 1 ] || [ -z "$LC_CALLER_CLAUDE_PID" ]; then
-    echo "  No backup heartbeat was started: it starts only from the pane's own Claude Code session (or with claude-armed.sh). By hand: nohup ~/.claude/heartbeat-watchdog.sh $PANE >/dev/null 2>&1 &"
+    echo "  No backup heartbeat was started: it starts only from the pane's own Claude Code session (or with claude-armed.sh)."
     return 0
   fi
   hb="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heartbeat-watchdog.sh"
   [ -f "$hb" ] || hb="$HOME/.claude/heartbeat-watchdog.sh"
   if [ ! -f "$hb" ]; then echo "  No backup heartbeat: heartbeat-watchdog.sh is not next to this script or in ~/.claude."; return 0; fi
-  HEARTBEAT_WATCH_PID="$LC_CALLER_CLAUDE_PID" nohup bash "$hb" "$PANE" </dev/null >/dev/null 2>&1 &
-  lc_log ARM "heartbeat started pane=$PANE watch_pid=$LC_CALLER_CLAUDE_PID"
+  # The socket goes in its argv, so a watchdog for this server's pane is never taken for another server's.
+  HEARTBEAT_WATCH_PID="$LC_CALLER_CLAUDE_PID" nohup bash "$hb" "$PANE" ${_sock:+"$_sock"} </dev/null >/dev/null 2>&1 &
+  lc_log ARM "heartbeat started pane=$PANE${_sock:+ socket=$_sock} watch_pid=$LC_CALLER_CLAUDE_PID"
   echo "  Backup heartbeat started for pane $PANE: it nudges the pane when it sits idle (20 minutes at the defaults), and stops when this Claude Code session ends (KIJITO_HEARTBEAT=0 skips it)."
 }
 case "$action" in
@@ -160,7 +186,23 @@ case "$action" in
   # of settings.json), and a process cannot unset an env var for itself. So `off` removes the marker AND
   # writes a per-pane disarm marker, which every gate honours over both inputs (lc_is_armed). Only when
   # that marker cannot be written does it refuse, loudly, with a non-zero exit, naming what still works.
-  off)    rm -f "$marker"
+  # ⛔ `off` MUST NOT REPORT SUCCESS FOR A PANE THAT WAS NOT ARMED. Asked to "stop the agent", the claude in a
+  # SECOND pane runs `off` in its own, unarmed pane: "AUTONOMY OFF" and exit 0 there read as done while the
+  # agent's pane stays armed. With no valid marker and no env arming (both measurable for this shell's own
+  # pane), say so, change nothing, list the armed panes and exit 6. Another pane's environment cannot be read
+  # from here, so `--pane <other> off` still writes its disarm marker.
+  off)    if [ "$OTHER" = 0 ] && ! lc_is_armed "$PANE"; then
+            rm -f "$marker"                          # a legacy or foreign marker arms nothing; tidy it
+            if lc_disarmed "$PANE"; then _was="was already off (an earlier 'arm-session.sh off')"; else _was="was not armed"; fi
+            {
+              echo "arm-session: pane $PANE $_was, so 'off' changed nothing. If you meant to stop an agent in another pane,"
+              echo "name that pane:"
+              _armed_list off
+            } >&2
+            lc_log ARM "off NOT-ARMED pane=$PANE (nothing changed)"
+            exit 6
+          fi
+          rm -f "$marker"
           if lc_disarm_write "$PANE"; then
             lc_log ARM "off pane=$PANE marker_removed disarm_marker_written${_pflag:+ from=${SELF:-outside-tmux}}"
             echo "AUTONOMY OFF (pane $PANE): human-managed; self-clear refused, no auto-send after /clear, no heartbeat nudges. Turn back on: ~/.claude/arm-session.sh${_pflag} on"

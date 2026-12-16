@@ -4,7 +4,7 @@
 # WHY THIS EXISTS. The post-/clear resume and both skills fail closed without ONE current-state pointer
 # that kijito_startup names. Kijito designates it per persona (MCP kijito_persona(action="set_pointer",
 # persona=..., memory_id=...), REST POST /api/persona/pointer), and kijito_startup then shows that memory
-# first (after the identity block), in full, under "## Your current state (pointer [<id>])". The skills only said "record its ID in
+# in full under "## Your current state (pointer [<id>])". The skills only said "record its ID in
 # your project CLAUDE.md": nothing designated the note, so a new persona's first self-clear could land in
 # a session that had no pointer to resume from (eval 2026-12-16, stall 3).
 #
@@ -15,7 +15,13 @@
 #   kijito-qa-memory      Phase 3 designates (or confirms) and verifies before Phase 4; the cold boot
 #                         fails when startup shows no designated pointer;
 #   both                  name the call in the engine's own shape (action/persona/memory_id) and its REST
-#                         twin; the project CLAUDE.md is a secondary convenience, never the mechanism.
+#                         twin; the project CLAUDE.md is a secondary convenience, never the mechanism;
+#   POSITION-FREE         where the section sits in the reply differs between engine versions (after the
+#                         identity block today; first of all once the engine's M698 deploys), so no skill,
+#                         README, CHANGELOG or snippet line may say "opens with", "first line", "shows it
+#                         first" or "right after the identity block": they say to look for the heading;
+#   one pointer           the designated pointer is authoritative: another pointer-looking note is not a tie
+#                         (it is reported, to be faded); a faded note is refused with the engine's own advice.
 #
 #   bash tests/pointer_designation_test.sh
 set -u
@@ -79,6 +85,28 @@ check "Phase 4: the cold boot fails when startup shows no designated pointer" "$
   "## Your current state \\(pointer \\[<id>\\]\\)"
 grep -q 'CREATE one as a stable memory and record its ID' "$QA" \
   && red "kijito-qa-memory still treats recording the ID as creating the pointer" || grn "recording an ID no longer stands in for designating"
+
+echo "the pointer's place in the reply is never assumed (engine versions differ):"
+POS='opens with `## Your current state|(starts|opens) with the (section|heading)|first line of (the|its) (reply|output)|(reply|output)(.s)? first line|shows (it|that memory|the pointer) first|shows first|right after (the|your|its) identity|after the identity block'
+for f in "$START" "$QA" "$REPO/README.md" "$REPO/CHANGELOG.md" "$REPO/providers/claude/CLAUDE.md.snippet"; do
+  hits=$(sed -n '1,/^## 0\.2\.26/p' "$f" | grep -nEi -- "$POS")
+  [ -z "$hits" ] && grn "$(basename "$(dirname "$f")")/$(basename "$f"): no position claim about the pointer section" \
+    || red "$(basename "$f") still places the pointer section: $hits"
+done
+grep -Eqi -- "$POS" <<<'kijito_startup shows it first, in full' && grep -Eqi -- "$POS" <<<'right after the identity block' \
+  && grep -Eqi -- "$POS" <<<'check the first line of the reply' && ! grep -Eqi -- "$POS" <<<'the marker (the first line is the name)' \
+  && grn "control: the position pattern catches the old wording" || red "control: the position pattern is blind"
+check "kijito-start says to look for the heading, not a position" "$A" 'look for the heading, not for a position'
+check "kijito-qa-memory says the same, in Phase 3 and in the verifier's brief" "$P3$P4" \
+  'look for the heading, not for a position' 'look for the heading, not a position'
+
+echo "the designated pointer settles ties; a faded note is refused with the engine's advice:"
+check "Phase 4: another pointer-looking note is not a tie (report it, it should be faded)" "$P4" \
+  'The designated pointer is authoritative; another note that looks like a pointer is not a tie: report it \(it should be faded\)'
+check "kijito-start: the designated pointer is authoritative; a tie is judged only without a designation" "$A" \
+  'The designated pointer is authoritative' 'Only without a designation'
+check "kijito-start: a faded note is refused with the engine's advice (raise its importance), a corrected one names the correction" "$A" \
+  'for a\s+corrected note it names the correction' "for a faded one it says to designate a live\s+memory \(raise this one's importance first"
 
 echo "the call matches the engine's API shape:"
 for f in "$START" "$QA"; do

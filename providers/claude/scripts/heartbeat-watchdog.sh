@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # BACKUP heartbeat for an armed autonomous pane.
 #
-#   ~/.claude/heartbeat-watchdog.sh %3 &        # or run under systemd/launchd; see WIRING below
+#   ~/.claude/heartbeat-watchdog.sh %3 [<tmux socket>] &   # or under systemd/launchd; see WIRING below
+#
+# The optional second argument is the socket path of the tmux server the pane lives on (claude-armed.sh and
+# `arm-session.sh on` pass it). A pane id is only unique within one server, so the socket in the argv is what
+# lets lc_heartbeat_running tell this watchdog's %3 from another server's %3. Without it the watchdog talks to
+# whatever server $TMUX names, else the default one.
 #
 # WHAT THE PRIMARY IS, so this stays a BACKUP and never competes with it: after a /clear the
 # SessionStart hook runs `session-autosend.sh`, which injects the catch-up prompt and restarts the
@@ -37,6 +42,9 @@
 set -u
 
 PANE="${1:-}"
+# The socket, when given as an absolute path (anything else, e.g. a test's marker word, is ignored).
+hb_sock=""
+case "${2:-}" in /*) hb_sock=$2; export TMUX="$hb_sock,0,0" ;; esac
 POLL="${HEARTBEAT_POLL:-300}"
 QUIET_CHECKS="${HEARTBEAT_QUIET:-4}"
 # How long a persona's event stream may carry unread wake events with NO consumer before this
@@ -59,7 +67,7 @@ _kjt_plib="$(dirname "$_kjt_lib")/kijito-persona-lib.sh"
 . "$_kjt_plib" 2>/dev/null || true      # optional: without it the stream check is skipped, not faked
 
 command -v tmux >/dev/null 2>&1 || { lc_log HEARTBEAT_SKIP "no tmux"; exit 0; }
-[ -n "$PANE" ] || { echo "usage: heartbeat-watchdog.sh <tmux-pane-id>   (e.g. %3)" >&2; exit 2; }
+[ -n "$PANE" ] || { echo "usage: heartbeat-watchdog.sh <tmux-pane-id> [<tmux socket path>]   (e.g. %3)" >&2; exit 2; }
 
 # Change detection only — `cksum` is POSIX and present on both BSD and GNU userland, unlike md5sum
 # (absent on macOS, where it is `md5`). We need "did this differ", not a cryptographic digest.
@@ -113,7 +121,7 @@ _stream_check() {
   printf 'persona=%s\nstream=%s\nevents=%s\nsince=%s\n' "$persona" "$path" "$n" "$st_missing_since" > "$UNCONSUMED_FLAG" 2>/dev/null
 }
 
-lc_log HEARTBEAT_START "pane=$PANE poll=${POLL}s quiet=$QUIET_CHECKS${WATCH_PID:+ watch_pid=$WATCH_PID}"
+lc_log HEARTBEAT_START "pane=$PANE${hb_sock:+ socket=$hb_sock} poll=${POLL}s quiet=$QUIET_CHECKS${WATCH_PID:+ watch_pid=$WATCH_PID}"
 last=""; unchanged=0; was_done=0; done_base=""; done_settled=0
 
 while true; do

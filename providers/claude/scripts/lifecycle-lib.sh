@@ -296,15 +296,48 @@ lc_pane_at_menu() {                                      # $1 = pane id; the las
 }
 
 # ── IS A BACKUP HEARTBEAT ALREADY WATCHING THIS PANE? ────────────────────────────────────────────
-# A watchdog's argv ENDS with its pane id (hand-run, nohup, the systemd unit's `%%%i`, and a launchd
-# ProgramArguments all render `…/heartbeat-watchdog.sh %N`), so anchoring on the END is what stops
-# `%1` from matching `%11`.
-# ⚠️ KNOWN LIMIT: the argv names a pane, not a tmux SERVER. A machine running two tmux servers (a second
-# `-L` socket) can see a watchdog for ITS `%2` as one for yours; the result is a skipped start, never a
-# double one. One server per machine — the normal layout — is unaffected.
-lc_heartbeat_running() {                                 # $1 = pane id
-  [ -n "${1:-}" ] || return 1
-  pgrep -f "heartbeat-watchdog\.sh ${1}\$" >/dev/null 2>&1
+# A pane id names a pane of ONE tmux server: every server numbers its panes from %0, so a machine with a
+# second server (a `-L`/`-S` socket) has two %3s. So a watchdog's argv is `…/heartbeat-watchdog.sh %N
+# <socket>` - the pane, then the physical path of its server's socket - and a watchdog counts for a pane only
+# when both match. A watchdog started with no socket (a systemd or launchd unit, a hand-run one, or one an
+# older kijito-tools started) talks to the DEFAULT server, so it counts only for a pane there; where the
+# caller's socket cannot be told at all it counts (a skipped start, never a double one).
+# _lc_phys <path>: the path with its directory resolved through links (/tmp -> /private/tmp on macOS).
+_lc_phys() {
+  local d
+  d=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) || { printf '%s' "$1"; return 0; }
+  printf '%s/%s' "$d" "$(basename -- "$1")"
+}
+# lc_tmux_socket [pane] -> the physical socket path of the tmux server this shell reaches (the pane's).
+lc_tmux_socket() {
+  local s
+  s=$(tmux display-message -p ${1:+-t "$1"} '#{socket_path}' 2>/dev/null)
+  [ -n "$s" ] || s=${TMUX%%,*}
+  [ -n "$s" ] || return 1
+  _lc_phys "$s"
+}
+lc_heartbeat_running() {                                 # $1 = pane id, $2 = its server's socket (default: asked)
+  local pane=${1:-} sock=${2:-} def pid i other
+  local -a argv=()
+  [ -n "$pane" ] || return 1
+  [ -n "$sock" ] || sock=$(lc_tmux_socket "$pane" 2>/dev/null) || sock=""
+  def=$(_lc_phys "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/default")
+  for pid in $(pgrep -f "heartbeat-watchdog\.sh ${pane}( |\$)" 2>/dev/null); do
+    _lc_argv "$pid"
+    other=""; i=0
+    while [ "$i" -lt "${#argv[@]}" ]; do
+      case "${argv[$i]}" in
+        *heartbeat-watchdog.sh) [ "${argv[$((i + 1))]:-}" = "$pane" ] && { other=${argv[$((i + 2))]:-none}; break; } ;;
+      esac
+      i=$((i + 1))
+    done
+    case "$other" in
+      '') ;;                                             # the pane id appeared elsewhere in the line
+      /*) { [ -z "$sock" ] || [ "$(_lc_phys "$other")" = "$sock" ]; } && return 0 ;;
+      *)  { [ -z "$sock" ] || [ "$sock" = "$def" ]; } && return 0 ;;   # no socket: the default server
+    esac
+  done
+  return 1
 }
 
 lc_env_armed()    { [ "${KIJITO_AUTOCATCHUP:-0}" = "1" ]; }

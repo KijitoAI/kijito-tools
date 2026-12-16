@@ -89,11 +89,13 @@ launchd has no `%`-specifier problem, so the pane id goes in verbatim.
 ## Or just run it
 
 ```sh
-nohup ~/.claude/heartbeat-watchdog.sh "$TMUX_PANE" >/dev/null 2>&1 &
+nohup ~/.claude/heartbeat-watchdog.sh "$TMUX_PANE" "${TMUX%%,*}" >/dev/null 2>&1 &
 ```
 
 Fine for a single session; it dies with the shell that started it, which is why the supervised forms
-above exist.
+above exist. The second argument is the tmux server's socket: pane ids repeat across tmux servers, so
+with it a watchdog for this server's `%1` is never taken for another server's. The units above run
+without it and watch the default server's pane.
 
 ## Checking it
 

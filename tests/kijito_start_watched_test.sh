@@ -55,7 +55,8 @@ s = open(sys.argv[1]).read()
 s = re.sub(r"       - \*\*prints one line →\*\*.*\n",
            "       - **prints one line →** already armed by a session before the `/clear`; **do not start another.**\n", s)
 s = s.replace(" ⚠️ This check is about a consumer YOU armed. If a consumer from another session is live and you cannot inspect it (for example, the command is denied), that is **not** a reason to arm a second one: report the inbox as watched and move on.", "")
-s = s.replace("       ls ~/.local/state/kijito-inbox-monitor/events.<P>.ndjson    # the monitor's own systemd template, or kijito-inbox-start.sh\n", "")
+s = s.replace("       ls ~/.local/state/kijito-inbox-monitor/   # the monitor's own systemd template, or kijito-inbox-start.sh\n", "")
+s = s.replace(" or `~/.local/state/kijito-inbox-monitor/events.<P>.ndjson`", "")
 open(sys.argv[2], "w").write(s)
 EOF
   p0=$pass f0=$fail

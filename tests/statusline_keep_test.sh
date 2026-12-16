@@ -12,7 +12,10 @@
 #              -> ours, said so, the old one in the backup; nothing else in settings.json changes;
 #   myctx.sh   a recorded window -> the line it always printed; no record -> the line itself says ASSUMED
 #              and gives the 200k reading, and stderr names why nothing recorded the window;
-#   self-clear still logs the measured figure from an ASSUMED line (it reads the number after the "=").
+#   self-clear logs the measured figure, and from an ASSUMED line both figures
+#              (ctx=15.0%(window-assumed-1M;75.0%@200k)): the snippet has the agent act on the 200k one, so
+#              logging 15% alone would record a pane that recycled at 75% as one that went at 15%. Checked
+#              with a stub line and with the real myctx.sh over a scratch transcript.
 #
 #   bash tests/statusline_keep_test.sh
 set -u
@@ -93,19 +96,36 @@ ledger big 420000; out=$(myctx big)
 [[ "$out" == *"42.0% of 1000k"*"[window ASSUMED, not measured: more than 200k tokens, so not a 200k window]" ]] \
   && grn "past 200k tokens it says the window cannot be 200k" || red "big: '$out'"
 
-echo "self-clear still logs the measured figure from an ASSUMED line:"
+echo "self-clear logs the measured figure, and both figures from an ASSUMED line:"
 if command -v tmux >/dev/null 2>&1; then
   LC="$T/lc"; mkdir -p "$LC"
   tm new-session -d -s sc -x 120 -y 20 "cat > /dev/null"
   P=$(tm list-panes -t sc -F '#{pane_id}' | head -1)
   printf '#!/usr/bin/env bash\necho "%s"\n' "context: 150000 tok = 15.0% of 1000k   (free: 85.0%, ~850000 tok)   [window ASSUMED, not measured: on a 200k window this is 75.0%]" > "$T/myctx-stub"
   chmod +x "$T/myctx-stub"
-  sc_env() { env -u KIJITO_AUTOCATCHUP TMUX="$SOCK,0,0" TMUX_PANE="$P" HOME="$T/m" KIJITO_LC_DIR="$LC" KIJITO_LC_LIB="$SD/lifecycle-lib.sh" \
-    CLAUDE_CODE_SESSION_ID=sc1 KIJITO_SELFCLEAR_DELAY=0.1 KIJITO_SEND_SETTLE=0.1 KIJITO_MYCTX="$T/myctx-stub" "$@"; }
-  sc_env bash -c ". '$SD/lifecycle-lib.sh'; lc_marker_write '$P'" && sc_env bash "$SD/kijito-qa-pass.sh" >/dev/null
-  sc_env bash "$SD/self-clear.sh" >/dev/null 2>&1; rc=$?
-  [ "$rc" = 0 ] && grep -q 'SELFCLEAR_FIRE .*ctx=15.0%' "$LC/lifecycle.log" && grn "self-clear logged ctx=15.0% (the figure after the only '=')" \
-    || red "self-clear with an ASSUMED line: rc=$rc $(grep SELFCLEAR "$LC/lifecycle.log")"
+  # sc <session id> <myctx> -> self-clear's rc; the ctx= value it logged is in $got.
+  sc_env() { env -u KIJITO_AUTOCATCHUP -u CTX_WINDOW -u CLAUDE_CONFIG_DIR TMUX="$SOCK,0,0" TMUX_PANE="$P" HOME="$T/m" KIJITO_LC_DIR="$LC" \
+    KIJITO_LC_LIB="$SD/lifecycle-lib.sh" KIJITO_SELFCLEAR_DELAY=0.1 KIJITO_SEND_SETTLE=0.1 "$@"; }
+  sc_env bash -c ". '$SD/lifecycle-lib.sh'; lc_marker_write '$P'"
+  sc() {
+    sc_env CLAUDE_CODE_SESSION_ID="$1" bash "$SD/kijito-qa-pass.sh" >/dev/null
+    sc_env CLAUDE_CODE_SESSION_ID="$1" KIJITO_MYCTX="$2" bash "$SD/self-clear.sh" >/dev/null 2>&1; local rc=$?
+    got=$(grep 'SELFCLEAR_FIRE' "$LC/lifecycle.log" | tail -1 | sed 's/.* ctx=//'); return "$rc"
+  }
+  sc sc1 "$T/myctx-stub"; rc=$?
+  [ "$rc" = 0 ] && [ "$got" = '15.0%(window-assumed-1M;75.0%@200k)' ] \
+    && grn "an ASSUMED line (stub): self-clear logged ctx=$got" || red "stub ASSUMED line: rc=$rc ctx=[$got]"
+  # The real myctx.sh over scratch transcripts (ledger, above), with your own status line and no record.
+  printf '{"statusLine": {"type": "command", "command": "~/bin/my-status.sh"}}\n' > "$T/m/.claude/settings.json"
+  ledger sc2 150000; sc sc2 "$SD/myctx.sh"; rc=$?
+  [ "$rc" = 0 ] && [ "$got" = '15.0%(window-assumed-1M;75.0%@200k)' ] \
+    && grn "real myctx.sh, 150k tokens, no window record: self-clear logged ctx=$got" || red "real myctx, no record: rc=$rc ctx=[$got]"
+  ledger sc3 420000; sc sc3 "$SD/myctx.sh"; rc=$?
+  [ "$rc" = 0 ] && [ "$got" = '42.0%(window-assumed-1M;over-200k-tokens)' ] \
+    && grn "real myctx.sh, 420k tokens, no window record: self-clear logged ctx=$got" || red "real myctx, over 200k: rc=$rc ctx=[$got]"
+  ledger sc4 150000; printf '200000\n' > "$LC/ctx-window.sc4"; sc sc4 "$SD/myctx.sh"; rc=$?
+  [ "$rc" = 0 ] && [ "$got" = '75.0%' ] \
+    && grn "real myctx.sh, a recorded 200k window: self-clear logged ctx=$got (one figure, as before)" || red "real myctx, recorded: rc=$rc ctx=[$got]"
 else echo "  (skipped: no tmux)"; fi
 
 echo

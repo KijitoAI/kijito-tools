@@ -40,6 +40,25 @@
   versioned binary, a renamed wrapper), by the `CLAUDE_PID` Claude Code exports, when that pid is one of the
   caller's ancestors. `arm-session.sh on` run by the session also starts the backup heartbeat, which exits
   when that session's `claude` does (`HEARTBEAT_WATCH_PID`).
+- **`arm-session.sh` after review.** A Claude Code session never arms another pane: `--pane <other> on` from
+  one exits 5 and changes nothing; `--pane <other> off` and `done` stay allowed and write one
+  `lifecycle.log` line naming the caller's pane and the target. `off` in its own session's pane that was not
+  armed (or was already off) says so, changes nothing, lists the armed panes and exits 6, instead of
+  "AUTONOMY OFF" and 0. The "start a heartbeat by hand" hint is gone (such a heartbeat outlived its claude).
+- **A backup heartbeat names its tmux server.** Pane ids repeat across tmux servers, so a watchdog for one
+  server's `%3` read as watching another server's `%3`. `claude-armed.sh` and `arm-session.sh on` now pass
+  the server's socket as the watchdog's second argument, and the "already watched" check matches socket and
+  pane; a watchdog with no socket (a systemd or launchd unit) counts for the default server only.
+- **The self-clear log line keeps both context figures** when `myctx.sh` had to assume the window:
+  `ctx=15.0%(window-assumed-1M;75.0%@200k)`, so a pane that recycled at 75% is not recorded as 15%.
+- **The pointer's place in `kijito_startup`'s reply is never assumed.** The skills and the README say to
+  look for the section `## Your current state (pointer [<id>])` (engine versions differ in where it sits),
+  that the designated pointer is authoritative (another pointer-looking note is not a tie: report it), and
+  that a faded note is refused with the advice to designate a live memory.
+- **Smaller rule fixes.** `Skill(kijito-start *)` and `Skill(kijito-qa-memory *)` join the exact `Skill(...)`
+  rules (a skill call with arguments is a different match), and the three stream-directory rules are exact
+  (`Bash(ls ~/.kijito-monitor/)` and its two siblings): `kijito-start` now lists those directories, so no
+  `*` is left that would also match an `ls` of any other path.
 - **Your own status line is kept** unless you pass `--statusline` (it was replaced). When no window is
   recorded, `myctx.sh` now says so on its output line (`[window ASSUMED, not measured: on a 200k window this
   is N%]`) and names the cause on stderr; the snippet says to act on the 200k figure unless the window is

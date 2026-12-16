@@ -282,7 +282,8 @@ while IFS=$'\t' read -r verdict cmd; do
 done < "$T/out/verdicts.txt"
 [ "$n_ok" -ge 12 ] && grn "$n_ok commands the loop is told to run are matched by the list" || red "only $n_ok commands matched: $(cat "$T/out/verdicts.txt")"
 for must in '~/.claude/myctx.sh' '~/.claude/self-clear.sh' '~/.claude/kijito-qa-pass.sh' '~/.claude/arm-session.sh done' \
-            'python3 -I ~/.claude/kijito-inbox-wait.py' '~/.claude/kijito-inbox-start.sh' 'pgrep -f'; do
+            'python3 -I ~/.claude/kijito-inbox-wait.py' '~/.claude/kijito-inbox-start.sh' 'pgrep -f' \
+            'ls ~/.kijito-monitor/' 'ls ~/.local/state/kijito-inbox-monitor/'; do
   grep -qF -- "$must" "$T/out/cmds.tsv" && grn "the scan found '$must' (the scan is not blind)" || red "the scan did not find '$must'"
 done
 # kijito-inbox-start.sh sends a key file to the server it is given and leaves a producer running: no rule in
@@ -292,6 +293,18 @@ ctl=$(printf 'x\t%s\nx\t%s\n' "~/.claude/kijito-inbox-start.sh" \
       | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')
 [ "$ctl" = 2 ] && grn "no rule in the list matches ~/.claude/kijito-inbox-start.sh (bare or with --api-base/--token-file)" \
   || red "a rule in the list matches kijito-inbox-start.sh ($ctl of 2 refused)"
+# The stream-directory listings are exact rules: they match the three `ls <dir>/` commands the skill writes and
+# never an `ls` that names another path (a `*` after the directory would match `ls <dir>/ <anything>`).
+ctl=$(printf 'x\t%s\nx\t%s\nx\t%s\n' "ls ~/.kijito-monitor/ ~/.ssh" "ls ~/.cache/kijito-inbox-monitor/x /etc" \
+      "ls ~/.local/state/kijito-inbox-monitor/../../.ssh" | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')
+okl=$(printf 'x\t%s\nx\t%s\nx\t%s\n' "ls ~/.kijito-monitor/" "ls ~/.cache/kijito-inbox-monitor/" "ls ~/.local/state/kijito-inbox-monitor/" \
+      | python3 "$T/match.py" "$RULES_JSON" | grep -c '^ok ')
+[ "$ctl" = 3 ] && [ "$okl" = 3 ] && grn "the ls rules match the three stream-directory listings and no ls of another path" \
+  || red "ls rules: $okl of 3 listings allowed, $ctl of 3 other-path listings refused"
+for sk in kijito-start kijito-qa-memory; do
+  jq -e --arg a "Skill($sk)" --arg b "Skill($sk *)" '.allow | index($a) != null and index($b) != null' "$RULES" >/dev/null \
+    && grn "Skill($sk) and Skill($sk *): the skill is allowed with and without arguments" || red "Skill rules for $sk: $(jq -c .allow "$RULES")"
+done
 # A control: the matcher rejects what it must reject.
 ctl=$(printf 'x\t%s\nx\t%s\nx\t%s\n' "/Users/me/.claude/kijito-inbox-start.sh --persona a" "python3 ~/.claude/kijito-inbox-wait.py --help" \
       "~/.claude/myctx.sh && rm -rf x" | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')

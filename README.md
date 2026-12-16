@@ -27,7 +27,7 @@ guide is https://kijito.ai/docs/self-clearing.
 | Armed-pane autonomy (`claude-armed.sh`, `arm-session.sh`, `session-autosend.sh`) | An armed tmux pane sends itself a first prompt and continues preloaded work. Arming is per pane, so one pane can run unattended while you drive another. | Optional |
 | Self-clear loop (`self-clear.sh`, `lifecycle-lib.sh`, `kijito-qa-pass.sh`) | At about 60% of the measured context window, the session curates memory, confirms a fresh session can resume, runs `/clear`, then catches up again and continues. Gated so it will not clear with unsaved work. Needs the CLAUDE.md snippet (see [The CLAUDE.md snippet](#the-claudemd-snippet)). | Optional (see note) |
 | Inbox waiter (`kijito-inbox-wait.py`) | The session's inbox consumer: run with Bash `run_in_background`, it waits (with no time limit) for the next event on the persona's stream, wakes the session by exiting, and is re-armed after each wake. Holds back network blips. | Yes (inbox) |
-| `kijito-start` skill | The active, thorough version of session catch-up: load memory, read the current-state pointer and recent lessons, arm the inbox, and resume active work — or, for a new persona, set up identity and create the pointer. Either way it makes sure the pointer is designated (`kijito_persona` set_pointer), so `kijito_startup` shows it first. | Yes |
+| `kijito-start` skill | The active, thorough version of session catch-up: load memory, read the current-state pointer and recent lessons, arm the inbox, and resume active work — or, for a new persona, set up identity and create the pointer. Either way it makes sure the pointer is designated (`kijito_persona` set_pointer), so `kijito_startup` shows it in full under `## Your current state (pointer [<id>])`. | Yes |
 | `kijito-qa-memory` skill | Memory curation that requires writing the new memories (not only fixing existing ones), then uses a fresh subagent to confirm a cold start can reconstruct the work. | Yes |
 | `kijito-recall` skill | How to recall well when a question needs several facts: split it into sub-queries, keep the context budget fixed, and say so when memory does not hold the answer. | Yes |
 
@@ -378,7 +378,11 @@ pane id is `$TMUX_PANE` inside that pane, or `tmux list-panes -a -F '#{pane_id} 
 without `--pane` from a shell that is not a Claude Code session, `on`, `off`, `done` and `resume` change
 nothing, exit 4, and print the armed panes and the exact `--pane` command (`status` still answers, for
 that shell's own pane, and adds the list). `--pane` takes a pane of the current tmux server and refuses
-(exit 2) anything else.
+(exit 2) anything else. A Claude Code session never arms ANOTHER pane: `--pane <other pane> on` run from
+one is refused (exit 5), because an agent allowed to run `arm-session.sh` would otherwise be able to turn
+on the post-`/clear` autosend in a person's plain `claude` pane (a pane is armed from its own session, or
+by launching it with `claude-armed.sh`). Stopping one from a session (`--pane <other> off` or `done`) is
+allowed, and `~/.claude/.lifecycle/lifecycle.log` records which pane did it to which.
 
 - `~/.claude/arm-session.sh off` hands the pane back, including a pane `claude-armed.sh` launched: it
   removes the arm marker and writes a per-pane disarm marker that self-clear, the post-`/clear`
@@ -386,7 +390,10 @@ that shell's own pane, and adds the list). `--pane` takes a pane of the current 
   session is renamed or the pane moves to another session. `on` (or a new `claude-armed.sh` launch in
   that pane) lifts it. `off` exits 3 only when the environment arms the pane (`KIJITO_AUTOCATCHUP=1`)
   and the disarm marker cannot be written; it says so, and then the way out is to quit that claude and
-  start plain `claude`.
+  start plain `claude`. In its own session's pane that was not armed (no valid marker, no
+  `KIJITO_AUTOCATCHUP=1`), or was already turned off, `off` says so, changes nothing, lists the armed
+  panes with the `--pane` command for them, and exits 6: it is not idempotent, so a session asked to "stop
+  the agent" cannot report success for its own unarmed pane.
 - `~/.claude/arm-session.sh done` tells the backup heartbeat the pane's work is finished, so it stops
   nudging the idle pane (otherwise it nudges about every 20 minutes for as long as the pane is idle).
   The pane stays armed and its inbox stays watched. The marker lifts itself when the pane works again
@@ -420,7 +427,7 @@ A pane clears itself only after both steps:
 
 1. `/kijito-qa-memory` curates memory, writes a current-state note that begins with `RESUME NOW:`,
    makes sure that note is the persona's designated pointer (`kijito_persona(action="set_pointer", …)`,
-   so `kijito_startup` shows it first, in full), and confirms with a fresh subagent that a cold start can
+   so `kijito_startup` shows it in full), and confirms with a fresh subagent that a cold start can
    resume. It records a pass token.
 2. `self-clear.sh` checks that the kill switch is off, the pane is armed, it is not a subagent, it is
    in tmux (or wtmux), the target pane is alive, and the pass token is **fresh**.
@@ -478,12 +485,14 @@ widen anything.
       "Bash(~/.claude/inbox-selftest.sh *)",
       "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
       "Bash(pgrep -f *)",
-      "Bash(ls ~/.kijito-monitor/*)",
-      "Bash(ls ~/.cache/kijito-inbox-monitor/*)",
-      "Bash(ls ~/.local/state/kijito-inbox-monitor/*)",
+      "Bash(ls ~/.kijito-monitor/)",
+      "Bash(ls ~/.cache/kijito-inbox-monitor/)",
+      "Bash(ls ~/.local/state/kijito-inbox-monitor/)",
       "Edit(./.kijito_persona)",
       "Skill(kijito-start)",
+      "Skill(kijito-start *)",
       "Skill(kijito-qa-memory)",
+      "Skill(kijito-qa-memory *)",
       "mcp__kijito__kijito_browse",
       "mcp__kijito__kijito_correct",
       "mcp__kijito__kijito_fade",
@@ -556,10 +565,10 @@ the agent to run, and the rule that allows it:
 | `~/.claude/inbox-selftest.sh --persona <p>` | `kijito-inbox-start.sh` | `Bash(~/.claude/inbox-selftest.sh *)` |
 | `python3 -I ~/.claude/kijito-inbox-wait.py --persona '<p>' --events '<stream>'` (and `--help`) | hook, `kijito-start`, `kijito-inbox-start.sh` | `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)` |
 | `pgrep -f "^tail -n 0 -F .*<stream>"` | hook, `kijito-start` | `Bash(pgrep -f *)` |
-| `ls ~/.kijito-monitor/<p>.jsonl` (and the two other stream locations) | `kijito-start` | `Bash(ls ~/.kijito-monitor/*)`, `Bash(ls ~/.cache/kijito-inbox-monitor/*)`, `Bash(ls ~/.local/state/kijito-inbox-monitor/*)` |
+| `ls ~/.kijito-monitor/` (and the two other stream directories) | `kijito-start` | `Bash(ls ~/.kijito-monitor/)`, `Bash(ls ~/.cache/kijito-inbox-monitor/)`, `Bash(ls ~/.local/state/kijito-inbox-monitor/)` |
 | writing `./.kijito_persona` | hook (no marker yet) | `Edit(./.kijito_persona)` |
-| the `kijito-start` skill | the post-`/clear` prompt, snippet | `Skill(kijito-start)` |
-| the `kijito-qa-memory` skill | snippet, heartbeat nudge | `Skill(kijito-qa-memory)` |
+| the `kijito-start` skill | the post-`/clear` prompt, snippet | `Skill(kijito-start)`, `Skill(kijito-start *)` |
+| the `kijito-qa-memory` skill | snippet, heartbeat nudge | `Skill(kijito-qa-memory)`, `Skill(kijito-qa-memory *)` |
 | the 14 Kijito tools above (`kijito_startup`, `kijito_persona`, `kijito_hive_inbox`, `kijito_remember`, …) | both skills, hook, snippet | `mcp__kijito__kijito_startup`, `mcp__kijito__kijito_persona`, `mcp__kijito__kijito_hive_inbox`, `mcp__kijito__kijito_remember` and the rest of the MCP rules above (one per tool and connection) |
 
 Needs no rule: starting the cold-boot subagent (the Agent tool), and read-only commands inside the
@@ -594,10 +603,11 @@ allowed.
   `--allow-loop`).
 - **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
   of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
-  `~/.claude/arm-session.sh --pane %N off`. Inside the agent's session: `! ~/.claude/arm-session.sh off`.
+  `~/.claude/arm-session.sh --pane %N off`; run by the claude in another pane, whose own pane was not
+  armed, it exits 6 and lists the armed panes. Inside the agent's session: `! ~/.claude/arm-session.sh off`.
   To stop every pane on the machine at once: `touch ~/.claude/.lifecycle/STOP`.
-- **The next session did not pick up the work.** `kijito_startup` for the persona must show
-  `## Your current state (pointer [<id>])` right after its identity block. If it says no current-state pointer is designated, ask the
+- **The next session did not pick up the work.** The `kijito_startup` reply for the persona must
+  contain the section `## Your current state (pointer [<id>])`, near the top. If it says no current-state pointer is designated, ask the
   session to run `/kijito-qa-memory`, which designates the note (`kijito_persona(action="set_pointer",
   …)`) and checks that a fresh agent can resume from it. The note should start with `RESUME NOW:` and
   say what to do next.
@@ -637,8 +647,8 @@ in the shell that runs `claude-armed.sh`, and the installer's in the shell that 
 | `KIJITO_TOOLS_MAIN_REMOTE` | `origin` | The remote whose `main` `--from-main` installs (git checkouts only). |
 
 Also read, but set for you, so leave them alone: `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PROJECT_DIR`,
-`CLAUDE_CONFIG_DIR`, `CLAUDECODE` and `CLAUDE_PID` (Claude Code); `TMUX`, `TMUX_PANE`, `WTMUX_PID` and
-`WTMUX_PANE` (tmux, wtmux); `KIJITO_ARMED_BY` and `KIJITO_API_TOKEN` (`claude-armed.sh`);
+`CLAUDE_CONFIG_DIR`, `CLAUDECODE` and `CLAUDE_PID` (Claude Code); `TMUX`, `TMUX_PANE`, `TMUX_TMPDIR`,
+`WTMUX_PID` and `WTMUX_PANE` (tmux, wtmux); `KIJITO_ARMED_BY` and `KIJITO_API_TOKEN` (`claude-armed.sh`);
 `HEARTBEAT_WATCH_PID` (`arm-session.sh on`, for the heartbeat it starts); `XDG_CACHE_HOME` (your
 system); `CLAUDE_AGENT_TYPE` and `CLAUDE_CODE_AGENT`, which the self-clear subagent check looks for and
 Claude Code does not set today (see [Self-clear gate](#self-clear-gate)). Test hooks the suite uses:
