@@ -39,7 +39,7 @@ _armed_list() {  # $1 = the verb the person asked for
     echo "Armed panes on this tmux server (pane, session:window.pane, command):"
     printf '%s\n' "$lines" | sed 's/^/  /'
     first=${lines%% *}
-    echo "To $1 one of them from here:  ~/.claude/arm-session.sh --pane $first $1"
+    echo "To run '$1' for one of them from here:  ~/.claude/arm-session.sh --pane $first $1"
   else
     echo "No pane on this tmux server is armed by an arm marker."
   fi
@@ -141,7 +141,7 @@ _heartbeat() {
   if [ ! -f "$hb" ]; then echo "  No backup heartbeat: heartbeat-watchdog.sh is not next to this script or in ~/.claude."; return 0; fi
   HEARTBEAT_WATCH_PID="$LC_CALLER_CLAUDE_PID" nohup bash "$hb" "$PANE" </dev/null >/dev/null 2>&1 &
   lc_log ARM "heartbeat started pane=$PANE watch_pid=$LC_CALLER_CLAUDE_PID"
-  echo "  Backup heartbeat started for pane $PANE: it nudges the pane after 20 idle minutes, and stops when this Claude Code session ends (KIJITO_HEARTBEAT=0 skips it)."
+  echo "  Backup heartbeat started for pane $PANE: it nudges the pane when it sits idle (20 minutes at the defaults), and stops when this Claude Code session ends (KIJITO_HEARTBEAT=0 skips it)."
 }
 case "$action" in
   # The marker carries PROVENANCE (session name + #{session_created}) and is validated against the
