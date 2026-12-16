@@ -47,7 +47,14 @@ stopping point) and red from 70% (past it). The window is the one Claude Code pa
 `~/.claude/.lifecycle/ctx-window.<session id>`, because that is where `myctx.sh` reads it: the
 transcript `myctx.sh` reads holds token counts but not the window size. Without that record (no
 kijito-tools status line, or a headless `claude -p`), `myctx.sh` uses `CTX_WINDOW` if you set it, and
-otherwise assumes 1,000,000 tokens and says so on stderr.
+otherwise assumes 1,000,000 tokens. It does not pass that off as a measurement: its output line then
+ends `[window ASSUMED, not measured: on a 200k window this is N%]`, and stderr says why nothing recorded
+the window (no status line, someone else's status line, or ours before it has drawn).
+
+The installer sets this status line unless you already have one of your own. It keeps yours, says so,
+and tells you how to switch: run it again with `--statusline` (settings.json is backed up first). If
+you keep yours, set `CTX_WINDOW` (for example `"CTX_WINDOW": "200000"` in the `env` block of
+`~/.claude/settings.json`), or `myctx.sh` cannot know your window.
 
 The three skills are conveniences, not the only way in: an agent can run the same catch-up, curation
 and recall by hand from a few prompts. They are packaged as skills because that makes them simple to
@@ -223,9 +230,10 @@ The helper's exit codes and output lines are documented in the monitor README.
 
 The Claude installer copies the scripts to `~/.claude/`, deploys the three skills to `~/.claude/skills/`,
 drops the CLAUDE.md doctrine snippet alongside them, and merges the keys it needs into `settings.json`:
-the status line, the SessionStart hooks (catch-up and connector check), `totalTokensReminder:
-"countdown"` (a live count of the tokens left, in the agent's context; only if you had no value of your
-own), and `KIJITO_AUTOCATCHUP_DELAY` in `env`. It backs up `settings.json` and merges with `jq`, so it
+the status line (unless you have your own, which it keeps; `--statusline` replaces it), the
+SessionStart hooks (catch-up and connector check), `totalTokensReminder: "countdown"` (a live count of
+the tokens left, in the agent's context; only if you had no value of your own), and
+`KIJITO_AUTOCATCHUP_DELAY` in `env`. It backs up `settings.json` and merges with `jq`, so it
 leaves your existing settings alone and is safe to re-run, including on other machines. It writes no
 permission rules unless you pass `--allow-loop`, which adds the self-clear loop's own rules and nothing
 else (see [Unattended panes](#unattended-panes-permissions)). Requires `jq`. The autonomy features
@@ -504,7 +512,8 @@ allowed.
   snippet tells the agent to measure at each natural boundary (after it finishes a step, before it
   starts a long one, and after any large tool output), so check that the snippet is in
   `~/.claude/CLAUDE.md`. Then check that the pane is armed and in tmux (`~/.claude/arm-session.sh
-  status`), that the measured context has reached the target, and the lifecycle log
+  status`), that the measured context has reached the target (if `myctx.sh` says the window is ASSUMED,
+  see [The status line](#the-status-line)), and the lifecycle log
   (`grep SELFCLEAR ~/.claude/.lifecycle/lifecycle.log`) for a refused clear and its reason.
 - **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
   there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with

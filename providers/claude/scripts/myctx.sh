@@ -54,9 +54,22 @@ if [ -z "$win" ] && [ -n "${CTX_WINDOW:-}" ]; then
     *) [ "$CTX_WINDOW" -gt 0 ] 2>/dev/null && win=$CTX_WINDOW ;;
   esac
 fi
+# ⛔ AN ASSUMED WINDOW MUST NOT READ LIKE A MEASURED ONE. On a 200k session "15.0% of 1000k" is a real
+# token count over a guessed denominator, and the true share is five times that. A note on stderr alone
+# was not enough: the figure on stdout looked exactly like a measurement. So when the window is assumed,
+# the stdout line itself says so and adds the 200k reading, and stderr says WHY nothing recorded the
+# window (so the person can fix the cause, not just the symptom).
+assumed=""
 if [ -z "$win" ]; then
-  win=1000000
-  echo "myctx: window assumed 1000k (no window recorded for this session by the kijito-tools status line; set CTX_WINDOW=<tokens> if yours is smaller)" >&2
+  win=1000000; assumed=1
+  _set="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+  _sl=$(jq -r 'if (.statusLine | type) == "object" then (.statusLine.command // "") elif .statusLine == null then "" else (.statusLine | tostring) end' "$_set" 2>/dev/null)
+  case "$_sl" in
+    *statusline-context.sh*) _why="the kijito-tools status line has not recorded a window for this session yet (it records it each time it draws; a headless claude -p never draws one, and a Claude Code too old to pass context_window_size never sends it)" ;;
+    '') _why="no status line is configured, so nothing records the window (the kijito-tools status line does: npx kijito-tools --statusline)" ;;
+    *)  _why="your status line is not kijito-tools', so nothing records the window (to switch: npx kijito-tools --statusline)" ;;
+  esac
+  echo "myctx: window assumed 1000k, NOT measured: $_why. Set CTX_WINDOW=<tokens> (e.g. 200000) in the env block of settings.json if yours is smaller." >&2
 fi
 used=$(jq -s 'map(select(.type=="assistant" and .message.usage!=null).message.usage)|last // {}
               |(.input_tokens//0)+(.cache_read_input_tokens//0)+(.cache_creation_input_tokens//0)' "$f")
@@ -73,5 +86,9 @@ case "$used" in
     exit 1 ;;
 esac
 
-awk -v u="$used" -v w="$win" 'BEGIN{
-  printf "context: %d tok = %.1f%% of %dk   (free: %.1f%%, ~%d tok)\n", u, u/w*100, w/1000, (1-u/w)*100, w-u }'
+awk -v u="$used" -v w="$win" -v a="$assumed" 'BEGIN{
+  printf "context: %d tok = %.1f%% of %dk   (free: %.1f%%, ~%d tok)", u, u/w*100, w/1000, (1-u/w)*100, w-u
+  # No "=" in this suffix: self-clear.sh reads the figure after the line'"'"'s only "=".
+  if (a != "") { if (u <= 200000) printf "   [window ASSUMED, not measured: on a 200k window this is %.1f%%]", u/200000*100
+                 else printf "   [window ASSUMED, not measured: more than 200k tokens, so not a 200k window]" }
+  printf "\n" }'

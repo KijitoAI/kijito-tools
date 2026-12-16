@@ -66,6 +66,7 @@ usage() {
   echo "default provider: claude"
   echo "  claude provider args:  --persona <name>   name this folder's persona (writes .kijito_persona)"
   echo "                         --allow-loop       also allow the self-clear loop's own commands (permissions.allow)"
+  echo "                         --statusline       use the kijito-tools status line even if you have your own"
   echo
   echo "rollout safety (git checkouts only; npx / pipx installs are the release and need neither):"
   echo "  --from-main       fetch origin/main and install exactly its tree (recommended in a git checkout)"

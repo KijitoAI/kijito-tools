@@ -19,12 +19,16 @@ PERSONA_ARG=""; PERSONA_GIVEN=0
 # --allow-loop: merge the self-clear loop's own permission rules (loop-permissions.json, next to this
 # file) into permissions.allow. ⛔ OPT-IN ONLY: without the flag this installer writes no permission rule.
 ALLOW_LOOP=0
+# --statusline: use the kijito-tools status line even where settings.json already has one of the user's
+# own. Without it a status line that is not ours is kept (README: the installer leaves your settings alone).
+STATUSLINE_FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --persona)   [ $# -ge 2 ] || { echo "ERROR: --persona needs a name. Nothing was installed." >&2; exit 2; }
                  PERSONA_ARG="$2"; PERSONA_GIVEN=1; shift 2 ;;
     --persona=*) PERSONA_ARG="${1#*=}"; PERSONA_GIVEN=1; shift ;;
     --allow-loop) ALLOW_LOOP=1; shift ;;
+    --statusline) STATUSLINE_FORCE=1; shift ;;
     *)           shift ;;
   esac
 done
@@ -160,8 +164,20 @@ HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" --arg kc "bash $DEST
 LOOP_JSON='[]'
 [ "$ALLOW_LOOP" = 1 ] && LOOP_JSON="$(jq -c '.allow' "$LOOP_RULES")"
 LOOP_ADDED="$(jq -r --argjson loop "$LOOP_JSON" '$loop - ((.permissions.allow // []) | if type == "array" then . else [] end) | .[]' "$SET_REAL" 2>/dev/null || true)"
-jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" '
-  .statusLine = {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0}
+# ⛔ THE STATUS LINE: OURS, OR THE USER'S OWN, NEVER SILENTLY REPLACED. This used to overwrite any
+# statusLine, although the README says the installer leaves your settings alone (the backup kept it, but
+# nothing said so). Now: none, or ours (statusline-context.sh) → set ours; someone else's → keep it,
+# unless --statusline. Keeping it has a cost the person should know about, because only our status line
+# records the window size myctx.sh divides by, so the install says so and how to switch.
+SL_OLD="$(jq -r 'if .statusLine == null then "" elif (.statusLine | type) == "object" then (.statusLine.command // (.statusLine | tostring)) else (.statusLine | tostring) end' "$SET_REAL" 2>/dev/null || true)"
+SL_KEEP=false
+case "$SL_OLD" in
+  ''|*statusline-context.sh*) ;;
+  *) [ "$STATUSLINE_FORCE" = 1 ] || SL_KEEP=true ;;
+esac
+jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
+  .statusLine = (if $keepsl then .statusLine
+                 else {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0} end)
   | .totalTokensReminder = (.totalTokensReminder // "countdown")
   | .env = ((.env // {}) + {KIJITO_AUTOCATCHUP_DELAY: ((.env.KIJITO_AUTOCATCHUP_DELAY) // "4.0")})
   | .hooks = (.hooks // {})
@@ -202,7 +218,21 @@ if [ "$FRESH" = 1 ]; then
 else
   echo "✓ settings.json merged, mode 0600 (backup: $BAK)"
 fi
-echo "  (it sets the status line, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
+echo "  (it sets the status line unless you have your own, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
+_sl_show=$(printf '%s' "$SL_OLD" | head -c 120)
+if [ "$SL_KEEP" = true ]; then
+  echo "→ Kept your own status line ($_sl_show)."
+  echo "  The kijito-tools status line shows the context figure, and it is what records the window size"
+  echo "  ~/.claude/myctx.sh divides by; without it myctx.sh assumes 1M tokens and says so, unless you set"
+  echo "  CTX_WINDOW in the env block of settings.json (e.g. \"CTX_WINDOW\": \"200000\")."
+  echo "  To use the kijito-tools status line instead, run the installer again with --statusline"
+  echo "  (e.g. npx kijito-tools --statusline); settings.json is backed up first."
+elif [ "$STATUSLINE_FORCE" = 1 ] && [ -n "$SL_OLD" ] && [ -n "$BAK" ]; then
+  case "$SL_OLD" in
+    *statusline-context.sh*) ;;
+    *) echo "✓ --statusline: replaced your status line ($_sl_show) with kijito-tools'; yours is in $BAK" ;;
+  esac
+fi
 if [ "$ALLOW_LOOP" = 1 ]; then
   if [ -n "$LOOP_ADDED" ]; then
     echo "✓ --allow-loop: added the self-clear loop's own rules to permissions.allow (nothing else was changed):"
