@@ -85,8 +85,10 @@ Do this **before writing any memory**, or the first writes land under the wrong 
 2. **Check the wiring — any Kijito connection counts.** The tools carry a prefix that depends on how Kijito is connected: `mcp__kijito__*` (a server named `kijito`), `mcp__plugin_kijito_kijito__*` (the Kijito plugin), `mcp__claude_ai_Kijito_ai__*` (a claude.ai connector), or another server name the user chose. **If you have `kijito_startup` under ANY prefix, Kijito is connected: use those tools and add nothing.** ⛔ Never add a second Kijito server beside one that already works: two connections to one account give you two copies of every tool, and the person a second sign-in or a key to manage for nothing.
    Only when no Kijito tool exists under any prefix, tell the person how to connect and stop there (new MCP tools load only on a fresh launch):
    - **No account yet:** sign up at https://kijito.ai/signup.
-   - **Connect (sign-in, the simplest):** in a terminal, `claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp`, then restart Claude Code, type `/mcp`, choose `kijito` and sign in. Or install the plugin: `claude plugin install kijito@anthropic-plugin-directory`.
-   - **Connect with an API key (for unattended panes, where nobody is there to sign in again):** the person creates a key on https://kijito.ai/account (API keys) and puts it, never into the conversation, in the `KIJITO_API_TOKEN` environment variable (for example the `env` block of `~/.claude/settings.json`), and give the project a `.mcp.json` plus `.claude/settings.local.json` with `"enableAllProjectMcpServers": true`:
+   - **A session someone sits at (sign-in):** in a terminal, `claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp`, then restart Claude Code, type `/mcp`, choose `kijito` and sign in. Or install the plugin: `claude plugin install kijito@anthropic-plugin-directory`.
+   - **A pane that runs unattended (an API key; nobody is there to sign in again):** the person creates a key on https://kijito.ai/account (API keys) and adds it in their own terminal, never in the conversation: `claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp --header "Authorization: Bearer kjt_your_key"`, then restarts Claude Code.
+   - **Switching from one to the other:** `claude mcp remove kijito --scope user` first (Claude Code will not add a server name that already exists in that scope).
+   - **Other places for the key, each with what it needs:** a project `.mcp.json` that sends `Bearer ${KIJITO_API_TOKEN}`, which Claude Code fills from the environment it starts in (so the variable must be set there), plus a one-time approval of the project server, or `.claude/settings.local.json` with `"enableAllProjectMcpServers": true`:
      ```json
      {
        "mcpServers": {
@@ -100,7 +102,7 @@ Do this **before writing any memory**, or the first writes land under the wrong 
        }
      }
      ```
-     The `?session=` parameter records which session wrote each memory and message. `${CLAUDE_CODE_SESSION_ID}` expands only when the launcher exports it (`~/.claude/claude-armed.sh` does); with a plain `claude` launch the server simply records no session.
+     `~/.claude/claude-armed.sh` sets both variables for the session it launches: it exports the key from its key file (the kijito-tools README names it) as `KIJITO_API_TOKEN`, and it exports the session id. The `?session=` parameter records which session wrote each memory and message; with a plain `claude` launch the key must come from the shell's environment, and the server simply records no session.
    - Then: after the restart, type `set up Kijito`.
 3. **Choose the project once, and record it.** Use the project your `CLAUDE.md` names; if it names none, pick a short name and name it in your current-state note (step 6), so every later session passes the same value instead of guessing. Writing it into the project `CLAUDE.md` too is fine when someone is there to approve the edit.
 4. **Write the identity memory** with `kijito_remember`: one memory establishing persona + project + what this work is. Pass `persona` + `project` on it (and on every write after).

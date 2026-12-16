@@ -71,6 +71,7 @@ jobs:
           bash tests/install_rollout_test.sh
           bash tests/install_rollout_test.sh --mutation
           bash tests/connector_check_test.sh
+          bash tests/unattended_connect_test.sh
           bash tests/skills_prefix_test.sh
           bash tests/recycle_target_test.sh
           bash tests/readme_parity_test.sh

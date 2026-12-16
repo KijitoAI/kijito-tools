@@ -121,23 +121,35 @@ pipx run kijito-tools  # via PyPI  (uvx kijito-tools also works)
 ### 2. Connect Kijito to Claude Code
 
 The installer checks whether a Kijito MCP server is configured for Claude Code. If none is, it prints
-the command, and the SessionStart hook shows it again at the start of each session until one is:
+the commands, and the SessionStart hook shows them again at the start of each session until one is.
+There are two ways in; use one:
 
-```bash
-claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp
-```
+- **A session you sit at: sign in.**
 
-Then restart Claude Code, type `/mcp`, choose `kijito` and sign in with your Kijito account. Other ways
-in, each ending the same way:
+  ```bash
+  claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp
+  ```
 
-- The Kijito plugin: `claude plugin install kijito@anthropic-plugin-directory`, then `/mcp` to sign in
-  (see [the plugin](#claude-app-chat--cowork-plugin)).
-- An API key, for a pane that runs unattended where nobody is there to sign in again: create one on
-  https://kijito.ai/account (API keys) and use the `.mcp.json` shape in the `kijito-start` skill (Path B,
-  step 2), which sends it as `Authorization: Bearer ${KIJITO_API_TOKEN}`. `claude-armed.sh` reads the key
-  from `~/.claude/.kijito_api_token`.
+  Then restart Claude Code, type `/mcp`, choose `kijito` and sign in with your Kijito account. Or use the
+  Kijito plugin, `claude plugin install kijito@anthropic-plugin-directory`, then `/mcp` to sign in (see
+  [the plugin](#claude-app-chat--cowork-plugin)).
+- **A pane that runs unattended (the self-clear loop): an API key.** Nobody is there to sign in again.
+  Create a key on https://kijito.ai/account (API keys), add it as a header, and restart Claude Code:
 
-Connect one way only: two Kijito servers in one session give the agent two copies of every tool.
+  ```bash
+  claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp --header "Authorization: Bearer kjt_your_key"
+  ```
+
+To switch from one way to the other, remove the first server, then add the other:
+`claude mcp remove kijito --scope user` (Claude Code will not add a server name that already exists in that
+scope). Connect one way only: two Kijito servers in one session give the agent two copies of every tool.
+
+Two other places for a key, each with what it needs. A project `.mcp.json` that sends
+`"Authorization": "Bearer ${KIJITO_API_TOKEN}"` (the shape is in the `kijito-start` skill, Path B, step 2):
+Claude Code fills `${KIJITO_API_TOKEN}` from the environment it starts in, and a project server needs your
+approval once (or `"enableAllProjectMcpServers": true` in `.claude/settings.local.json`). And
+`~/.claude/.kijito_api_token`: `claude-armed.sh` reads it and exports it as `KIJITO_API_TOKEN` for the session
+it launches, so it feeds such a `${KIJITO_API_TOKEN}` header, not the inline one above.
 
 ### 3. Set up, then check that it remembers
 
@@ -707,6 +719,7 @@ bash tests/armed_outside_tmux_test.sh        # claude-armed.sh refuses outside t
 bash tests/disarm_launcher_pane_test.sh      # arm-session.sh off works in a pane claude-armed.sh launched
 bash tests/heartbeat_done_test.sh            # arm-session.sh done stops the heartbeat's idle nudges
 bash tests/connector_check_test.sh           # no Kijito server: the hook and the installer show the connect command
+bash tests/unattended_connect_test.sh        # one connection story: sign in when you sit there, an API key unattended
 bash tests/catchup_persona_marker_test.sh    # the hook uses the marker's persona, also without the inbox add-on
 bash tests/skills_prefix_test.sh             # the skills accept any Kijito tool prefix
 bash tests/recycle_target_test.sh            # one recycle target (about 60%) everywhere

@@ -29,6 +29,17 @@
   `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and then `self-clear.sh`. Not on
   startup or `/clear`, not on an unarmed pane or a headless claude, and a `KIJITO_AUTOCATCHUP_PROMPT` of your
   own is sent as it is. `tests/armed_compact_test.sh` (new, in CI).
+- **One way to connect an unattended pane.** The self-clearing guide connects unattended panes with an API key
+  added as a header, while the installer and the connector-check hook printed only the sign-in, the README led
+  with the sign-in and sent key users to a project `.mcp.json`, and `kijito-start` put the key in the env
+  block of `settings.json` (third cold eval, stall 5). All four now tell one story: sign in for a session you
+  sit at; for a pane that runs unattended, `claude mcp add --transport http --scope user kijito
+  https://api.kijito.ai/mcp --header "Authorization: Bearer kjt_your_key"`; to switch, `claude mcp remove
+  kijito --scope user` first (Claude Code will not add a name that already exists in that scope). A project
+  `.mcp.json` with `${KIJITO_API_TOKEN}` (filled from the environment Claude Code starts in, and approved once)
+  and the key file `claude-armed.sh` exports are named as alternatives, each with what it needs; the
+  settings.json env block is no longer suggested (Claude Code's docs do not say it reaches `${VAR}`).
+  `tests/unattended_connect_test.sh` (new, in CI).
 
 ## 0.2.27
 

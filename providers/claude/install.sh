@@ -273,11 +273,19 @@ case "$KC_STATUS" in
     echo "✓ Kijito is configured for Claude Code: ${KC_STATUS#found: }." ;;
   *)
     KIJITO_CONNECTED=0
-    echo "→ Kijito is not connected to Claude Code yet. To connect, run:"
+    # ONE STORY, the guide's: sign in for a session you sit at; an API key as a header for a pane that runs
+    # unattended (the self-clear loop), where nobody is there to sign in again. Switching needs a remove first:
+    # Claude Code will not add a server name that already exists in that scope.
+    echo "→ Kijito is not connected to Claude Code yet. Two ways in; use one."
+    echo "  For a session you sit at, sign in. Run:"
     echo "      claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp"
     echo "  then start Claude Code, type /mcp, choose kijito and sign in."
     echo "  Or use the Kijito plugin instead:  claude plugin install kijito@anthropic-plugin-directory"
-    echo "  No Kijito account yet? https://kijito.ai/signup  (API keys, e.g. for unattended panes: https://kijito.ai/account)" ;;
+    echo "  For a pane that runs unattended (the self-clear loop), use an API key from https://kijito.ai/account"
+    echo "  (API keys) instead, added as a header, then restart Claude Code:"
+    echo "      claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp --header \"Authorization: Bearer kjt_your_key\""
+    echo "  To switch from one to the other later, first: claude mcp remove kijito --scope user"
+    echo "  No Kijito account yet? https://kijito.ai/signup" ;;
 esac
 
 # ── PROVE THE WAKE PATH RATHER THAN DECLARING IT ─────────────────────────────────────────────────
@@ -388,6 +396,7 @@ echo "Its trigger (recycle at about 60% of the measured context window) lives th
 echo "armed pane never recycles. Memory, the inbox and the status line work without it. It changes how"
 echo "your agent behaves, so read it first; add it to ~/.claude/CLAUDE.md only if you want the loop."
 echo "Armed panes also need tmux: start tmux first, then launch with ~/.claude/claude-armed.sh."
+echo "Connect unattended panes with an API key, not the sign-in (https://kijito.ai/docs/self-clearing, step 1)."
 # ⛔ AND THE LOOP'S OWN COMMANDS MUST NOT WAIT ON A PROMPT. After every /clear the pane runs the catch-up
 # skill, the inbox waiter, myctx, the memory pass and self-clear by itself; in Claude Code's default mode
 # each one stops on an approval nobody is there to give, and the heartbeat never answers a prompt.
@@ -429,7 +438,8 @@ if [ "${KIJITO_CONNECTED:-0}" = 1 ]; then
   _loop_step 2
   echo "  3. In a later session, ask:  what did I tell you to remember?"
 else
-  echo "  1. Connect Kijito (the claude mcp add command above), then start Claude Code and sign in with /mcp."
+  echo "  1. Connect Kijito with one of the claude mcp add commands above, then start Claude Code"
+  echo "     (after the sign-in one, type /mcp and sign in)."
   echo "  2. In that new session, type:  set up Kijito"
   _loop_step 3
   echo "  4. In a later session, ask:  what did I tell you to remember?"
