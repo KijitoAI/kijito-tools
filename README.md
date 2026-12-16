@@ -487,11 +487,17 @@ interactive menu`). **So the loop needs one of these, or the first prompt after 
   up `settings.json` and appends exactly these rules to `permissions.allow`, keeping yours. Without that
   flag the installer writes no permission rules.
 - **Auto mode**: `~/.claude/claude-armed.sh --permission-mode auto` (where your plan has it). A
-  classifier reviews each action instead of prompting; it can still refuse one.
+  classifier reviews each action instead of prompting; it can still refuse one, and it falls back to
+  prompts: per Claude Code's
+  [permission modes](https://code.claude.com/docs/en/permission-modes) documentation, if the classifier
+  blocks an action 3 times in a row or 20 times in total, auto mode pauses and Claude Code resumes
+  prompting. So on its own auto mode can still leave an unattended pane waiting on an answer.
 
-`--permission-mode dontAsk`, or `"denyInsteadOfPrompting": true` under `permissions`, also keeps a pane
-from waiting on a prompt, but by refusing everything that is not allowed. With either of them the loop
-runs only if the allow list is there too; together they are a good setup for a pane that runs for days.
+**For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk` or
+`"denyInsteadOfPrompting": true` under `permissions`.** Either one refuses what is not allowed instead of
+asking, so nothing can wait on a prompt and the loop runs because the list allows it (without the list,
+they refuse the loop's own commands too). `denyInsteadOfPrompting` (Claude Code 2.1.319 or later, in your
+user settings) also works alongside auto mode: what auto mode would fall back to asking about is refused.
 Avoid `bypassPermissions` outside an isolated machine. `claude-armed.sh` passes its arguments to
 `claude`, so any `--permission-mode` works there. Read Claude Code's permission documentation before you
 widen anything.

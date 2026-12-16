@@ -45,6 +45,10 @@
   `memory.write`, `memory.curate` and `memory.dream` (Kijito's default connector scopes), and says why
   `memory.curate` matters: the memory pass corrects and fades, so a key without it gets through setup and
   fails at the first unattended pass (third cold eval, stall 2). Checked in `tests/unattended_connect_test.sh`.
+- **README: auto mode falls back to prompts.** Per Claude Code's permission-modes documentation, after 3
+  classifier blocks in a row or 20 in total auto mode pauses and Claude Code resumes prompting (third cold
+  eval, stall 4). "Unattended panes" says so, and recommends for a pane meant to run for days the allow list
+  together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`.
 
 ## 0.2.27
 
