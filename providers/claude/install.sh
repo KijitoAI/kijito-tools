@@ -247,6 +247,12 @@ if [ "$ALLOW_LOOP" = 1 ]; then
   else
     echo "✓ --allow-loop: the self-clear loop's rules were already in permissions.allow; nothing added."
   fi
+  # Said once, plainly, because neither is visible in the rule text: settings.json is read by every session,
+  # and an allow rule names a tool, not what it may do with its arguments.
+  echo "  These rules apply to EVERY Claude Code session on this machine, not only to armed panes. And"
+  echo "  kijito_persona, which the loop needs to designate its pointer (set_pointer), also allows retire, merge"
+  echo "  and rename without a prompt: an allow rule cannot limit a tool's parameters. No rule allows"
+  echo "  kijito_admin, kijito_api_key, kijito_configure, kijito_unlock or kijito_theme."
 fi
 
 # ── IS KIJITO CONNECTED? ─────────────────────────────────────────────────────────────────────────

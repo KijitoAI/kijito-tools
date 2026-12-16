@@ -484,16 +484,65 @@ widen anything.
       "Edit(./.kijito_persona)",
       "Skill(kijito-start)",
       "Skill(kijito-qa-memory)",
-      "mcp__kijito__*",
-      "mcp__plugin_kijito_kijito__*",
-      "mcp__claude_ai_Kijito_ai__*"
+      "mcp__kijito__kijito_browse",
+      "mcp__kijito__kijito_correct",
+      "mcp__kijito__kijito_fade",
+      "mcp__kijito__kijito_get",
+      "mcp__kijito__kijito_hive_claim",
+      "mcp__kijito__kijito_hive_inbox",
+      "mcp__kijito__kijito_hive_release",
+      "mcp__kijito__kijito_persona",
+      "mcp__kijito__kijito_presence",
+      "mcp__kijito__kijito_recall",
+      "mcp__kijito__kijito_recent",
+      "mcp__kijito__kijito_remember",
+      "mcp__kijito__kijito_startup",
+      "mcp__kijito__kijito_update",
+      "mcp__plugin_kijito_kijito__kijito_browse",
+      "mcp__plugin_kijito_kijito__kijito_correct",
+      "mcp__plugin_kijito_kijito__kijito_fade",
+      "mcp__plugin_kijito_kijito__kijito_get",
+      "mcp__plugin_kijito_kijito__kijito_hive_claim",
+      "mcp__plugin_kijito_kijito__kijito_hive_inbox",
+      "mcp__plugin_kijito_kijito__kijito_hive_release",
+      "mcp__plugin_kijito_kijito__kijito_persona",
+      "mcp__plugin_kijito_kijito__kijito_presence",
+      "mcp__plugin_kijito_kijito__kijito_recall",
+      "mcp__plugin_kijito_kijito__kijito_recent",
+      "mcp__plugin_kijito_kijito__kijito_remember",
+      "mcp__plugin_kijito_kijito__kijito_startup",
+      "mcp__plugin_kijito_kijito__kijito_update",
+      "mcp__claude_ai_Kijito_ai__kijito_browse",
+      "mcp__claude_ai_Kijito_ai__kijito_correct",
+      "mcp__claude_ai_Kijito_ai__kijito_fade",
+      "mcp__claude_ai_Kijito_ai__kijito_get",
+      "mcp__claude_ai_Kijito_ai__kijito_hive_claim",
+      "mcp__claude_ai_Kijito_ai__kijito_hive_inbox",
+      "mcp__claude_ai_Kijito_ai__kijito_hive_release",
+      "mcp__claude_ai_Kijito_ai__kijito_persona",
+      "mcp__claude_ai_Kijito_ai__kijito_presence",
+      "mcp__claude_ai_Kijito_ai__kijito_recall",
+      "mcp__claude_ai_Kijito_ai__kijito_recent",
+      "mcp__claude_ai_Kijito_ai__kijito_remember",
+      "mcp__claude_ai_Kijito_ai__kijito_startup",
+      "mcp__claude_ai_Kijito_ai__kijito_update"
     ]
   }
 }
 ```
 
-The MCP rules cover the three usual connections: a server named `kijito`, the Kijito plugin, and the
-claude.ai connector. If you gave your Kijito server another name, add `mcp__<that name>__*`.
+The MCP rules name, one by one, the 14 Kijito tools the loop's skills, hook and snippet name
+(`kijito_browse`, `kijito_correct`, `kijito_fade`, `kijito_get`, `kijito_hive_claim`, `kijito_hive_inbox`,
+`kijito_hive_release`, `kijito_persona`, `kijito_presence`, `kijito_recall`, `kijito_recent`,
+`kijito_remember`, `kijito_startup`, `kijito_update`), each under the three usual connections: a server
+named `kijito` (`mcp__kijito__`), the Kijito plugin (`mcp__plugin_kijito_kijito__`), and the claude.ai
+connector (`mcp__claude_ai_Kijito_ai__`). If you gave your Kijito server another name, add the same 14
+rules under that name (`mcp__<that name>__kijito_startup` and so on), never `mcp__<that name>__*`.
+
+**Two things to know before you add them.** These rules apply to every Claude Code session on this
+machine, not only to armed panes: `~/.claude/settings.json` is read by all of them. And
+`kijito_persona`, which the loop needs to designate its pointer (`set_pointer`), also allows `retire`,
+`merge` and `rename` without a prompt, because an allow rule cannot limit a tool's parameters.
 
 Every command the SessionStart hook, the skills, the CLAUDE.md snippet and the heartbeat's nudge can tell
 the agent to run, and the rule that allows it:
@@ -511,7 +560,7 @@ the agent to run, and the rule that allows it:
 | writing `./.kijito_persona` | hook (no marker yet) | `Edit(./.kijito_persona)` |
 | the `kijito-start` skill | the post-`/clear` prompt, snippet | `Skill(kijito-start)` |
 | the `kijito-qa-memory` skill | snippet, heartbeat nudge | `Skill(kijito-qa-memory)` |
-| Kijito tools (`kijito_startup`, `kijito_persona`, `kijito_hive_inbox`, `kijito_presence`, …) | both skills, hook | `mcp__kijito__*` (or the plugin's or connector's name) |
+| the 14 Kijito tools above (`kijito_startup`, `kijito_persona`, `kijito_hive_inbox`, `kijito_remember`, …) | both skills, hook, snippet | `mcp__kijito__kijito_startup`, `mcp__kijito__kijito_persona`, `mcp__kijito__kijito_hive_inbox`, `mcp__kijito__kijito_remember` and the rest of the MCP rules above (one per tool and connection) |
 
 Needs no rule: starting the cold-boot subagent (the Agent tool), and read-only commands inside the
 working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still ask (or are refused under
@@ -519,7 +568,10 @@ working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still
 person runs, and the producer survives `/clear`, so the loop never needs it), `ps -eo pid,etime,command |
 grep …` and `kill <pid>` for stacked inbox consumers, restarting the inbox producer (`systemctl --user …`,
 `launchctl kickstart …`), and writing the project `CLAUDE.md` (optional: the current-state note is
-designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too). The
+designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too).
+Every Kijito tool the loop does not name still asks too, and these five on purpose: `kijito_admin`
+(admin deletes and suspensions), `kijito_api_key` (minting and revoking keys), `kijito_configure` (memory
+settings), `kijito_unlock` (unlocking encrypted memory) and `kijito_theme` (it can delete themes). The
 rules for the work itself are yours to add.
 
 A Bash rule matches the command text as typed, so these match the commands as the hook and the skills

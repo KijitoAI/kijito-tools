@@ -38,7 +38,7 @@ kijito_presence(persona="<you>", status="mid kijito-qa-memory — inbox frozen")
 Enumerate EVERY candidate insight from this session — don't filter yet:
 - decisions made · findings/results · bugs found · lessons & gotchas · reusable recipes/commands · state changes · things you now believe that you didn't before · corrections to prior belief.
 
-For each candidate ask: **"Is this already an atomic memory?"** If not, write it now:
+For each candidate ask: **"Is this already an atomic memory?"** If not, write it now with `kijito_remember`:
 - one insight per memory (if you wrote "5 things about X", that's 5 memories);
 - front-load the exact words a later search/teammate would use;
 - set `persona` + `project`; pick honest `importance` (don't inflate; 0.85+ never decays).
@@ -63,10 +63,10 @@ Update your living current-state / next-steps pointer (e.g. a stable memory you 
 - ⛔ **the pointer must be DESIGNATED, not just written.** The next session, and the resume after a self-clear, read the persona's designated pointer: the one `kijito_startup` shows first, in full, under `## Your current state (pointer [<id>])`. `kijito_update` keeps the designation, and correcting the pointer with `kijito_correct` moves it to the correction. So run `kijito_startup(persona="<P>")` and look at what it shows right after your identity block:
   - it names your note's id → you are set;
   - it says `No current-state pointer is designated for "<P>"` (perhaps naming `Your likely current-state note is [<id>]`) → designate your EXISTING note, never write a second one: `kijito_persona(action="set_pointer", persona="<P>", memory_id=<id>)` (REST: `POST /api/persona/pointer` with `{"action": "set_pointer", "persona": "<P>", "memory_id": <id>}`);
-  - **no pointer exists yet** (new persona/project) → CREATE one as a stable memory, then designate it the same way.
+  - **no pointer exists yet** (new persona/project) → CREATE one as a stable memory, then designate it the same way (write it with `kijito_remember`).
   Then run `kijito_startup(persona="<P>")` again and confirm it shows `## Your current state (pointer [<id>])` naming that id. Do not start Phase 4 until it does: a cold boot reads the designated pointer, and without one it has nothing to read. (Recording the id in your project `CLAUDE.md` is an optional convenience for people, never the mechanism.)
 - if the work is **DONE** (DONE-WHEN met), do NOT write `RESUME NOW` — mark it COMPLETE so the next boot reports done. A stale imperative on finished work causes an infinite self-clear loop.
-- if self-managing an **autonomous workstream**, `kijito_hive_claim` it first so a concurrent same-persona session can't clobber the handoff; release when done.
+- if self-managing an **autonomous workstream**, `kijito_hive_claim` it first so a concurrent same-persona session can't clobber the handoff; release it with `kijito_hive_release` when done.
 
 ## Phase 4 — COLD-BOOT VERIFY (confirm, don't assume — DO NOT SKIP)
 

@@ -18,7 +18,12 @@
 #      kijito-inbox-start.sh itself is left out (it hands a key file to a server: a one-time setup step a
 #      person runs, and the producer it starts survives /clear), and no rule in the list matches it;
 #   D. the installer writes no permission rule without --allow-loop, and with it appends exactly the list
-#      (keeping the user's rules and their order, no duplicates on a re-run).
+#      (keeping the user's rules and their order, no duplicates on a re-run), and says once that the rules
+#      apply to every session and that kijito_persona also allows retire, merge and rename;
+#   E. the MCP rules are per tool: the tool names are DERIVED from the text of the skills, the hook and the
+#      snippet, and each one is allowed under each of the three connections the README names, with no
+#      wildcard and nothing that reaches kijito_admin, kijito_api_key, kijito_configure, kijito_unlock or
+#      kijito_theme (those five are named in the README as left out). A new mention without a rule fails.
 #
 #   bash tests/loop_permissions_test.sh
 set -u
@@ -318,6 +323,11 @@ out=$(inst --allow-loop)
 # GNU stat first, and judge the RESULT: GNU's `stat -f` means "filesystem" and succeeds (installer comment).
 mode=$(stat -c '%a' "$H/.claude/settings.json" 2>/dev/null); case "$mode" in ''|*[!0-7]*) mode=$(stat -f '%Lp' "$H/.claude/settings.json" 2>/dev/null) ;; esac
 [ "$mode" = 600 ] && grn "settings.json stays mode 0600" || red "settings.json mode changed: '$mode'"
+grep -q 'apply to EVERY Claude Code session on this machine, not only to armed panes' <<<"$out" \
+  && grep -q 'also allows retire, merge' <<<"$out" && grep -q 'and rename without a prompt' <<<"$out" \
+  && [ "$(grep -c 'EVERY Claude Code session' <<<"$out")" = 1 ] \
+  && grn "--allow-loop says once: the rules apply to every session, and kijito_persona also allows retire, merge and rename" \
+  || red "--allow-loop output lacks the every-session / kijito_persona note: $out"
 out=$(inst)
 grep -q -- '--allow-loop' <<<"$out" && grep -q 'permission-mode auto' <<<"$out" \
   && grn "a plain install says the loop needs its commands allowed, and the two ways" || red "plain install output does not name --allow-loop: $out"
@@ -327,6 +337,103 @@ before=$(cat "$H2/.claude/settings.json")
 out=$( (cd "$T/proj" && env -u TMUX -u TMUX_PANE HOME="$H2" PATH="/usr/bin:/bin:${PATH}" bash "$REPO/providers/claude/install.sh" --allow-loop 2>&1) ); rc=$?
 [ "$rc" = 2 ] && grep -q 'is not a list' <<<"$out" && [ "$(cat "$H2/.claude/settings.json")" = "$before" ] \
   && grn "--allow-loop over a permissions.allow that is not a list: refused (2), settings.json unchanged" || red "non-list allow: rc=$rc $out"
+
+echo "E. the MCP rules name each Kijito tool the loop names, and nothing else"
+cat > "$T/mcp.py" <<'PY'
+import json, re, sys
+rules_path, readme_path, out_dir, cl = sys.argv[1:5]
+extra = sys.argv[5:]                       # planted text or rules (the controls)
+rules = json.load(open(rules_path))["allow"]
+for a in extra:
+    if a.startswith("RULE:"):
+        rules.append(a[5:])
+PREFIXES = ("mcp__kijito__", "mcp__plugin_kijito_kijito__", "mcp__claude_ai_Kijito_ai__")
+NEVER = ("kijito_admin", "kijito_api_key", "kijito_configure", "kijito_unlock", "kijito_theme")
+def rd(p): return open(p, encoding="utf-8").read()
+src = {
+    "snippet": rd(cl + "/CLAUDE.md.snippet"),
+    "kijito-start": rd(cl + "/skills/kijito-start/SKILL.md"),
+    "kijito-qa-memory": rd(cl + "/skills/kijito-qa-memory/SKILL.md"),
+    "hook(no stream)": rd(out_dir + "/hook-nostream.txt"),
+    "hook(stream)": rd(out_dir + "/hook-stream.txt"),
+    "heartbeat nudge": "\n".join(re.findall(r'prompt="([^"]*)"', rd(cl + "/scripts/heartbeat-watchdog.sh"))),
+}
+for i, a in enumerate(extra):
+    if a.startswith("TEXT:"):
+        src["planted %d" % i] = a[5:]
+# A tool name: kijito_<word>[_<word>...], not part of a file name (.kijito_persona), a path or a longer
+# identifier (mcp__plugin_kijito_kijito__).
+TOOL = re.compile(r"(?<![A-Za-z0-9_./-])kijito_[a-z]+(?:_[a-z]+)*(?![A-Za-z0-9_-])")
+named = {}
+for where, text in src.items():
+    for m in TOOL.finditer(text):
+        named.setdefault(m.group(0), set()).add(where)
+ok = True
+def say(good, msg):
+    global ok
+    ok = ok and good
+    print(("ok    " if good else "FAIL  ") + msg)
+must = ("kijito_startup", "kijito_persona", "kijito_hive_inbox", "kijito_remember", "kijito_update", "kijito_correct")
+say(len(named) >= 10 and all(t in named for t in must),
+    "the scan found %d tool names in the loop's text (it is not blind): %s" % (len(named), " ".join(sorted(named))))
+for t in sorted(named):
+    if t in NEVER:
+        continue
+    missing = [p + t for p in PREFIXES if p + t not in rules]
+    say(not missing, "%s (named by %s) is allowed under all three connections%s"
+        % (t, ", ".join(sorted(named[t])), "" if not missing else ": MISSING " + " ".join(missing)))
+mcp = [r for r in rules if r.startswith("mcp__")]
+for r in mcp:
+    pre = next((p for p in PREFIXES if r.startswith(p)), None)
+    tool = r[len(pre):] if pre else None
+    if pre is None or "*" in r or tool not in named or tool in NEVER:
+        say(False, "rule %s is not one tool the loop names under one of the three connections" % r)
+n_tools = len([t for t in named if t not in NEVER])
+say(len(mcp) == 3 * n_tools, "%d MCP rules = %d tools x 3 connections, no wildcard" % (len(mcp), n_tools))
+# Claude Code's MCP rule forms: mcp__<server> (the whole server), mcp__<server>__*, mcp__<server>__<prefix>*,
+# and one exact tool.
+def reaches(rule, tool_full):
+    if rule == tool_full:
+        return True
+    if rule.endswith("*"):
+        return tool_full.startswith(rule[:-1])
+    return tool_full.startswith(rule + "__")
+for t in NEVER:
+    hit = sorted(set(r for r in rules for p in PREFIXES if reaches(r, p + t)))
+    say(not hit, "no rule reaches %s under any of the three connections%s" % (t, "" if not hit else ": " + " ".join(hit)))
+sec = rd(readme_path).split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0]
+say(all("`%s`" % p in sec for p in PREFIXES), "the README names the three connections by prefix: " + ", ".join(PREFIXES))
+left = sec.split("Left out on purpose", 1)[1].split("\n\n", 1)[0] if "Left out on purpose" in sec else ""
+miss = [t for t in NEVER if "`%s`" % t not in left]
+say(not miss, "the README's 'Left out on purpose' names the five tools no rule allows%s"
+    % ("" if not miss else ": missing " + " ".join(miss)))
+flat = " ".join(sec.split())
+m = re.search(r"The MCP rules name, one by one, the (\d+) Kijito tools[^)]*\)", flat)
+listed = set(re.findall(r"`(kijito_[a-z_]+)`", m.group(0))) if m else set()
+want = set(t for t in named if t not in NEVER)
+say(m is not None and int(m.group(1)) == len(want) and listed == want,
+    "the README lists exactly the %d tools the rules name%s" % (len(want), "" if m and listed == want else
+    ": README has %s, the loop names %s" % (sorted(listed), sorted(want))))
+say("apply to every Claude Code session on this machine, not only to armed panes" in flat
+    and re.search(r"`kijito_persona`.*also allows `retire`, `merge` and `rename`", flat) is not None,
+    "the README says the rules apply to every session, and that kijito_persona also allows retire, merge and rename")
+sys.exit(0 if ok else 1)
+PY
+CL="$REPO/providers/claude"
+python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" > "$T/out/e.txt"; rc=$?
+while IFS= read -r l; do echo "  $l"; done < "$T/out/e.txt"
+pass=$((pass + $(grep -c '^ok ' "$T/out/e.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/e.txt")))
+[ "$rc" = 0 ] || [ "$(grep -c '^FAIL ' "$T/out/e.txt")" -gt 0 ] || red "the MCP check exited $rc with no FAIL line"
+# Controls: the check must fail for a new mention with no rule, for a wildcard, and for a prefix rule.
+out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'TEXT:then run `kijito_goals(persona="<P>")`'); rc=$?
+[ "$rc" = 1 ] && grep -q '^FAIL  kijito_goals (named by planted' <<<"$out" \
+  && grn "control: a new tool mention with no rule fails (kijito_goals planted in the loop's text)" || red "control (planted mention) passed: $out"
+out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'RULE:mcp__kijito__*'); rc=$?
+[ "$rc" = 1 ] && grep -q '^FAIL  no rule reaches kijito_admin' <<<"$out" \
+  && grn "control: a wildcard rule (mcp__kijito__*) fails: it reaches kijito_admin and the rest" || red "control (wildcard) passed: $out"
+out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'RULE:mcp__kijito__kijito_hive_*'); rc=$?
+[ "$rc" = 1 ] && grep -qF 'FAIL  rule mcp__kijito__kijito_hive_* is not one tool' <<<"$out" \
+  && grn "control: a prefix rule (mcp__kijito__kijito_hive_*) fails" || red "control (prefix) passed: $out"
 
 echo
 echo "passed: $pass   failed: $fail"

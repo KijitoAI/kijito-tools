@@ -18,7 +18,13 @@
   keep a pane moving only by refusing, so they need the list too). `install.sh --allow-loop` appends exactly
   that list to `permissions.allow` (backup first, your rules kept); without the flag the installer writes no
   permission rule. The SessionStart hook and `kijito-inbox-start.sh` now print the installed scripts as
-  `~/.claude/…` (they printed an absolute path, which a `~/.claude/…` rule does not match).
+  `~/.claude/…` (they printed an absolute path, which a `~/.claude/…` rule does not match). The MCP rules
+  name, one by one, the 14 Kijito tools the loop's skills, hook and snippet name, under each of the three
+  usual connections, never a wildcard: `kijito_admin`, `kijito_api_key`, `kijito_configure`,
+  `kijito_unlock` and `kijito_theme` still ask. The README and the installer say that these rules apply to
+  every Claude Code session on the machine, and that `kijito_persona` (needed for `set_pointer`) also
+  allows retire, merge and rename. `tests/loop_permissions_test.sh` derives the tool names from the
+  loop's text, so a new mention without a rule fails CI.
 - **The current-state note is designated as the persona's pointer.** `kijito-start` (new persona) and
   `kijito-qa-memory` designate it with `kijito_persona(action="set_pointer", persona, memory_id)` (REST
   `POST /api/persona/pointer`) and check that `kijito_startup` then shows
