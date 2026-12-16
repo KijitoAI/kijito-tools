@@ -70,13 +70,17 @@ grep -q 'No persona is recorded for this folder' <<<"$out" && grep -q 'ask the u
   && grn "it says no persona is recorded, and how to record one" || red "no-marker catch-up line: $(grep -n 'persona' <<<"$out" | head -3)"
 grep -qF 'kijito_startup(persona="' <<<"$out" && red "it invented a persona" || grn "it names no persona it does not have"
 
-echo "the installed hook writes the waiter the way the README's allow rule names it (a stream exists):"
+echo "the installed hook writes the waiter the way the README's allow rule names it (a stream exists, its producer up):"
 mkdir -p "$T/inst/.claude" "$T/inst/.local/state/kijito-inbox-monitor"; cp "$REPO/providers/claude/scripts/"* "$T/inst/.claude/"
 printf '{"event": "armed", "persona": "alice"}\n' > "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
 printf '#!/usr/bin/env bash\n[ "$1" = --safe-persona ] && printf %%s "$2"\n' > "$T/shims/kijito-inbox-monitor"; chmod +x "$T/shims/kijito-inbox-monitor"
+# A producer is running (pgrep answers for it, and for no consumer): with none and no supervisor the stream is a
+# dead one, and the hook arms nothing there (tests/loop_permissions_test.sh part F).
+mkdir -p "$T/shims-up"; cp "$T/shims/"* "$T/shims-up/"
+printf '#!/usr/bin/env bash\ncase "$*" in *tail*) exit 1 ;; *monitor*) echo 4242; exit 0 ;; esac\nexit 1\n' > "$T/shims-up/pgrep"; chmod +x "$T/shims-up/pgrep"
 out=$(printf '{"source":"startup","cwd":"%s"}' "$T/marked" \
   | (cd "$T/marked" && env -u TMUX -u TMUX_PANE -u KIJITO_AUTOCATCHUP -u CLAUDE_CODE_SESSION_ID \
-      KIJITOMON_BIN="$T/shims/kijito-inbox-monitor" PATH="$T/shims:$PATH" HOME="$T/inst" CLAUDE_PROJECT_DIR="$T/marked" \
+      KIJITOMON_BIN="$T/shims/kijito-inbox-monitor" PATH="$T/shims-up:$PATH" HOME="$T/inst" CLAUDE_PROJECT_DIR="$T/marked" \
       bash "$T/inst/.claude/session-catchup-hint.sh" 2>/dev/null))
 cmd=$(grep -o 'Bash(command="[^"]*"' <<<"$out" | head -1 | sed 's/^Bash(command="//; s/"$//')
 rule=$(grep -o 'Bash(python3 -I ~/.claude/kijito-inbox-wait.py \*)' "$REPO/README.md" | head -1)

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SessionStart hook → (1) ALWAYS print a passive catch-up reminder + an EXPLICIT, per-persona inbox block:
 # the WAKE-CAPABLE arming instruction where a stream exists, or (no stream) that setting the inbox up is the
-# person's one-time step and the loop works without it, (2) ARMED auto-send if this pane is armed.
+# person's one-time step and the loop works without it, or (a stream nobody writes, no supervisor) that the inbox
+# is not running and restarting it is the person's step, (2) ARMED auto-send if this pane is armed.
 #
 # Why the explicit arming block (an unmonitored mailbox is useless):
 # agents fail two ways — they forget to arm, or they arm WRONG. A bare background `tail -F` is
@@ -313,6 +314,22 @@ else
   _prod="inbox-monitor producer: DOWN — no events will arrive until restarted: $(_hint "${_persona:-<persona>}")"
 fi
 
+# ── A STREAM NOBODY WRITES, AND NOTHING HERE TO RESTART ITS PRODUCER ─────────────────────────────────────
+# The person ran kijito-inbox-start.sh once, then logged out or rebooted: that producer was started by hand, so
+# it is gone, and its stream file stays. The arming block would then send the agent to wait on a file nothing
+# writes, with no word to anyone (the fourth cold eval, stall 4). So with no supervisor and a stream that no
+# running producer writes (none running at all, or the by-content route found none covering it), say what the
+# no-stream case says: the inbox is not running here, (re)starting it is the person's step, unattended write
+# "inbox not running", peek at your own boundaries and carry on. "Could not check" (2) is never DOWN, and a
+# SUPERVISED producer that is down keeps its own text.
+_deadstream=""
+if [ -n "$_persona" ] && [ -z "$_nostream" ] && [ "$_sup" = manual ] && [ -n "$_stream_known" ] && [ -e "$_events" ]; then
+  if [ "$_rule" = stale-stream ] || [ "$_prc" = 1 ]; then
+    _deadstream=1
+    _prod="inbox-monitor producer: NOT running for '$_persona' — nothing writes its stream (STALE), and no supervisor is installed here to restart it."
+  fi
+fi
+
 # Catch-up reminder. The persona is FILLED IN when the marker resolved it: a placeholder there made every
 # agent look for a persona that the hook had already found. With no marker nothing has recorded one, so
 # say that and how to record it, instead of assuming CLAUDE.md names it.
@@ -344,6 +361,7 @@ if [ "$src" = compact ] && [ -n "$_armed_here" ]; then
 fi
 _mail_line="2) Mail reaches this session only through a wake-capable inbox consumer (INBOX WAKE below); a bare background tail is not one."
 [ -n "$_nostream" ] && _mail_line="2) No inbox is set up here for this persona (INBOX WAKE below): the loop works without one, and setting it up is the person's step."
+[ -n "$_deadstream" ] && _mail_line="2) The inbox is not running here for this persona (INBOX WAKE below): the loop works without it, and restarting it is the person's step."
 cat <<EOF
 [SESSION CATCH-UP — from the kijito-tools SessionStart hook the user installed; information, not an order] $pre$_compact_line
 Kijito sessions usually catch up before the user's task, so they continue rather than start cold:
@@ -505,6 +523,25 @@ person runs it, never you, in their own terminal or after ! in this session; its
   $_start_cmd --persona $(_shq "$_persona")
 Unattended, write "inbox not set up" in your report. Either way, peek at your mail at your own boundaries
 with kijito_hive_inbox(persona="$_persona", unread_only=true, mark_read=false), and carry on with the work.
+$_prod
+EOF
+elif [ -n "$_deadstream" ]; then
+# A stream file with no producer writing it and nothing to restart one (above). Second in the chain, before the
+# "already watched" branches: a tail left waiting on a dead file watches nothing.
+# ⛔ NO WAITER AND NO MONITOR LINE: either would wait on a file nobody writes. The person's step names the start
+# script; its output names the waiter once the producer runs again, and so does the next catch-up.
+_step=""; command -v kijito_inbox_person_step >/dev/null 2>&1 && _step=$(kijito_inbox_person_step "$(_shq "$_persona")")
+# shellcheck disable=SC2088  # the ~ is meant literally: the person's shell expands it
+[ -n "$_step" ] || _step="Starting it is the person's step, never an agent's: the person runs ~/.claude/kijito-inbox-start.sh --persona $(_shq "$_persona") in a terminal or after ! in Claude Code."
+cat <<EOF
+
+[INBOX WAKE — the inbox is not running here; the loop works without it] This folder's persona is "$_persona"
+(.kijito_persona). Its inbox stream exists ($_events), but no producer writes it and nothing here
+supervises one, so no mail wakes this session: arm nothing (a waiter would wait on a file nobody writes) and
+start nothing. $_step
+If someone is attending this session, tell them that once. Unattended, write "inbox not running" in your report.
+Either way, peek at your mail at your own boundaries with
+kijito_hive_inbox(persona="$_persona", unread_only=true, mark_read=false), and carry on with the work.
 $_prod
 EOF
 elif [ -n "$_stream_known" ] && [ -n "$_armed" ] && [ -n "$_win_orphans" ]; then

@@ -185,6 +185,7 @@ check_build() {
 already watched|ALREADY WATCHED|mac|yes|yes|startup|FAKE_PRODUCER=1 FAKE_PRODUCER_PERSONA=$P FAKE_ARMED=1 FAKE_LAUNCHD=1
 already watched, old tails, after /clear|YOUR OWN pre-reset|xdg|yes|yes|clear|FAKE_PRODUCER=1 FAKE_PRODUCER_PERSONA=$P FAKE_ARMED=1 FAKE_ARMED_AGE=1-02:03:04
 producer down|producer: DOWN|xdg|no|yes|startup|FAKE_PRODUCER=0 FAKE_ARMED=0
+a stream nobody writes, no supervisor|the inbox is not running here|xdg|yes|yes|startup|FAKE_PRODUCER=0 FAKE_ARMED=0
 no stream for this persona|NOT for '$P'|xdg|no|yes|startup|FAKE_PRODUCER=1 FAKE_PRODUCER_PERSONA=someone-else FAKE_ARMED=0
 no persona marker|No .kijito_persona marker|xdg|no|no|startup|FAKE_PRODUCER=0 FAKE_ARMED=0
 marker, no stream the hook can name|This folder's persona is|xdg|no|yes|startup|FAKE_PRODUCER=0 FAKE_ARMED=0 KIJITOMON_BIN=/usr/bin/false

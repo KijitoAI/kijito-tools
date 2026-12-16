@@ -321,8 +321,16 @@ passes through the conversation. If the reply shows the key itself (an older or 
 follow its save steps to `~/.config/kijito-inbox-monitor/token` and `chmod 600` it.) Then it starts
 a producer for that persona unless one already covers it, sends you a real message, and prints the one
 consumer line your agent must arm. It exits `0` only when the wake is proven; `3` means the mail reaches your stream and only the
-consumer is left. A producer started this way stops at logout or reboot — for one that stays up, see the
-monitor README's "Running the producer for real (supervision)".
+consumer is left.
+
+**A producer started this way stops at logout or reboot**, and its stream stays with nothing writing it: the
+SessionStart hook then says the inbox is not running here, and the agent arms nothing, writes
+`inbox not running` in its report when nobody is there, peeks at its mail itself and carries on. Run the
+script again after a reboot, or keep the producer up under a supervisor as the monitor README's
+[Running the producer for real (supervision)](https://github.com/KijitoAI/kijito-inbox-monitor#running-the-producer-for-real-supervision)
+shows: its launchd template (`com.kijito.inbox-monitor.plist.template`, RunAtLoad and KeepAlive) on macOS, its
+systemd user unit (`kijito-inbox-monitor@.service.template`, with `loginctl enable-linger` so it outlives a
+logout) on Linux.
 
 **The consumer is a waiter, not a Monitor.** Claude Code's Monitor tool stops every watch after 30
 minutes, so an inbox watched that way goes deaf, or wakes the session every half hour only to be
@@ -687,6 +695,11 @@ allowed.
   carries on, and it never sets the inbox up itself (that is your one-time step). To set it up, run
   `~/.claude/kijito-inbox-start.sh --persona <name>` yourself (see
   [Proving the inbox wake path](#proving-the-inbox-wake-path)).
+- **The agent reports `inbox not running`.** Its persona's stream exists, but no producer writes it and
+  nothing on this machine supervises one: a producer started with `kijito-inbox-start.sh` stops at logout or
+  reboot. The loop carries on and the agent peeks at its mail itself. Run
+  `~/.claude/kijito-inbox-start.sh --persona <name>` again yourself, or put the producer under a supervisor
+  (see [Proving the inbox wake path](#proving-the-inbox-wake-path)).
 - **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
   of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
   `~/.claude/arm-session.sh --pane %N off`; run by the claude in another pane, whose own pane was not

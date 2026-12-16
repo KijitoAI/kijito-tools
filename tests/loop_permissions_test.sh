@@ -95,9 +95,16 @@ out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor"); printf '%s\n'
 mkdir -p "$T/inst/.local/state/kijito-inbox-monitor"
 printf '{"event": "armed", "persona": "alice"}\n' > "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
 out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor"); printf '%s\n' "$out" > "$T/out/hook-stream.txt"
-grep -qF 'Bash(command="python3 -I ~/.claude/kijito-inbox-wait.py --persona' <<<"$out" \
-  && grn "hook, stream known: the waiter is python3 -I ~/.claude/kijito-inbox-wait.py" \
-  || red "hook, stream known: $(grep -n 'kijito-inbox-wait' <<<"$out")"
+# The same stream with its producer running (a pgrep that answers for the producer, and for no consumer): the
+# arming block, whose waiter line must be the installed spelling. (With no producer and no supervisor the stream
+# is a dead one, and the hook arms nothing there: part F.)
+mkdir -p "$T/shims-up"; cp "$T/shims/"* "$T/shims-up/"
+printf '#!/usr/bin/env bash\ncase "$*" in *tail*) exit 1 ;; *monitor*) echo 4242; exit 0 ;; esac\nexit 1\n' > "$T/shims-up/pgrep"
+chmod +x "$T/shims-up/pgrep"
+out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor" PATH="$T/shims-up:/usr/bin:/bin:${PATH}"); printf '%s\n' "$out" > "$T/out/hook-stream-up.txt"
+grep -qF 'Bash(command="python3 -I ~/.claude/kijito-inbox-wait.py --persona' <<<"$out" && grep -q "producer: UP for 'alice'" <<<"$out" \
+  && grn "hook, stream known and its producer up: the waiter is python3 -I ~/.claude/kijito-inbox-wait.py" \
+  || red "hook, stream known: $(grep -n -e 'kijito-inbox-wait' -e 'producer:' <<<"$out")"
 # The waiter's own NO STREAM line (installed copy, no supervisor): the agent reads it when it arms on nothing.
 out=$(cd "$T/proj" && env -u CLAUDE_PROJECT_DIR -u KIJITOMON_BIN HOME="$T/inst" PATH="$T/shims:/usr/bin:/bin:${PATH}" \
       python3 -I "$T/inst/.claude/kijito-inbox-wait.py" --persona alice --events "$T/inst/no-such-stream.ndjson" 2>&1); rc=$?
@@ -246,7 +253,8 @@ src = {
     "kijito-start": rd(os.path.join(cl, "skills", "kijito-start", "SKILL.md")),
     "kijito-qa-memory": rd(os.path.join(cl, "skills", "kijito-qa-memory", "SKILL.md")),
     "hook(no stream)": rd(os.path.join(out, "hook-nostream.txt")),
-    "hook(stream)": rd(os.path.join(out, "hook-stream.txt")),
+    "hook(stream, no producer)": rd(os.path.join(out, "hook-stream.txt")),
+    "hook(stream, producer up)": rd(os.path.join(out, "hook-stream-up.txt")),
     "hook(no stream, monitor)": rd(os.path.join(out, "hook-nostream-monitor.txt")),
     "waiter(no stream)": rd(os.path.join(out, "waiter-nostream.txt")),
     "kijito-inbox-start": rd(os.path.join(out, "inbox-start.txt")),
@@ -433,7 +441,8 @@ src = {
     "kijito-start": rd(cl + "/skills/kijito-start/SKILL.md"),
     "kijito-qa-memory": rd(cl + "/skills/kijito-qa-memory/SKILL.md"),
     "hook(no stream)": rd(out_dir + "/hook-nostream.txt"),
-    "hook(stream)": rd(out_dir + "/hook-stream.txt"),
+    "hook(stream, no producer)": rd(out_dir + "/hook-stream.txt"),
+    "hook(stream, producer up)": rd(out_dir + "/hook-stream-up.txt"),
     "hook(no stream, monitor)": rd(out_dir + "/hook-nostream-monitor.txt"),
     "waiter(no stream)": rd(out_dir + "/waiter-nostream.txt"),
     "heartbeat nudge": "\n".join(re.findall(r'prompt="([^"]*)"', rd(cl + "/scripts/heartbeat-watchdog.sh"))),
@@ -629,6 +638,25 @@ for f in hook-nostream hook-nostream-monitor; do
     grn "[$f] no stream: arm nothing, note \"inbox not set up\", peek with mark_read=false, carry on"
   else red "[$f] no stream: $(sed -n '/INBOX WAKE/,$p' <<<"$o")"; fi
 done
+# A stream file with NO producer writing it and no supervisor (the person ran kijito-inbox-start.sh, then logged out
+# or rebooted: the fourth cold eval, stall 4). The hook used to print the arm block for it, so the agent waited on
+# a file nothing writes and told nobody. Now: what the no-stream case says, with "inbox not running".
+o=$(cat "$T/out/hook-stream.txt")
+if ! grep -q 'Bash(command=' <<<"$o" && ! grep -q 'Monitor(command=' <<<"$o" && ! grep -q 'arm exactly one' <<<"$o" \
+   && grep -q 'INBOX WAKE — the inbox is not running here; the loop works without it' <<<"$o" \
+   && grep -q '^2) The inbox is not running here for this persona' <<<"$o" \
+   && grep -q '"inbox not running"' <<<"$o" && grep -qF 'kijito_hive_inbox(persona="alice", unread_only=true, mark_read=false)' <<<"$o" \
+   && grep -q 'carry on with the work' <<<"$o" && grep -q "producer: NOT running for 'alice'" <<<"$o" \
+   && [ "$(grep -c 'kijito-inbox-start.sh' <<<"$o")" = 1 ]; then
+  grn "[hook(stream, no producer)] a stream nobody writes, no supervisor: arm nothing, \"inbox not running\", the person's step once, peek, carry on"
+else red "[hook(stream, no producer)] dead stream: $(sed -n '/^2)/p;/INBOX WAKE/,$p' <<<"$o")"; fi
+f=$(tr '\n' ' ' < "$REPO/providers/claude/skills/kijito-start/SKILL.md")
+grep -qF 'arm nothing on it and see "Producer down"' <<<"$f" && grep -qF '`inbox not running` when a stream exists but nothing writes it' <<<"$f" \
+  && grn "[kijito-start] a stream nothing writes: arm nothing on it, and \`inbox not running\` in the report" \
+  || red "[kijito-start] says nothing about a stream nothing writes"
+grep -q '^\[INBOX WAKE — how mail reaches this session\]' "$T/out/hook-stream-up.txt" \
+  && grn "[hook(stream, producer up)] a stream its producer writes: the arming block, as before" \
+  || red "[hook(stream, producer up)] $(grep 'INBOX WAKE' "$T/out/hook-stream-up.txt")"
 grep -q 'producer: DOWN — no events will arrive until one is started.' "$T/out/hook-nostream-monitor.txt" \
   && ! grep -qiE 'systemctl|launchctl' "$T/out/hook-nostream-monitor.txt" \
   && grn "[hook(no stream, monitor)] the monitor is installed and nothing supervises it: DOWN, no supervisor command" \

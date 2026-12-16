@@ -37,6 +37,17 @@
   (or auto mode) together with `"denyInsteadOfPrompting": true`, and that under `dontAsk` or
   `denyInsteadOfPrompting` a pane with only the loop's rules refuses every edit. The troubleshooting entry for
   a pane stuck on a prompt tells the loop's commands from the work's.
+- **A stream nobody writes is not an inbox to arm.** The person runs `kijito-inbox-start.sh`, then logs out or
+  reboots: that producer is gone, its stream file stays, and with no supervisor nothing restarts it. The
+  SessionStart hook still printed the arm block for that file, so the agent waited on a stream nothing writes
+  and told nobody (fourth cold eval, stall 4). With no supervisor and a stream that no running producer writes,
+  the hook now says what it says with no stream: the inbox is not running here; starting it again is the
+  person's step; unattended, write "inbox not running" in the report; either way peek with
+  `kijito_hive_inbox(..., mark_read=false)` at your own boundaries and carry on. No waiter and no Monitor line.
+  A supervised producer's text is unchanged, and "could not check" is never read as down. `kijito-start` says
+  the same, and the README's "Proving the inbox wake path" says that a producer started by
+  `kijito-inbox-start.sh` stops at logout or reboot and how to supervise one (the monitor's launchd template or
+  systemd user unit), with a troubleshooting entry for `inbox not running`.
 
 ## 0.2.28
 
