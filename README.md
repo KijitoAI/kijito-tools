@@ -482,6 +482,24 @@ write them (`~/.claude/...`); if your agent runs a script by its full path, add 
 path. A trailing ` *` also matches the bare command, and a command joined with `&&` needs every part
 allowed.
 
+## Troubleshooting the self-clear loop
+
+- **It never clears.** Most often the agent never measured: the recycle starts only when the agent runs
+  `~/.claude/myctx.sh` and sees about 60%, and `self-clear.sh` never measures by itself. The CLAUDE.md
+  snippet tells the agent to measure at each natural boundary (after it finishes a step, before it
+  starts a long one, and after any large tool output), so check that the snippet is in
+  `~/.claude/CLAUDE.md`. Then check that the pane is armed and in tmux (`~/.claude/arm-session.sh
+  status`), that the measured context has reached the target, and the lifecycle log
+  (`grep SELFCLEAR ~/.claude/.lifecycle/lifecycle.log`) for a refused clear and its reason.
+- **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
+  there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with
+  `--allow-loop`).
+- **The next session did not pick up the work.** `kijito_startup` for the persona must open with
+  `## Your current state (pointer [<id>])`. If it says no current-state pointer is designated, ask the
+  session to run `/kijito-qa-memory`, which designates the note (`kijito_persona(action="set_pointer",
+  …)`) and checks that a fresh agent can resume from it. The note should start with `RESUME NOW:` and
+  say what to do next.
+
 ## Settings you can change
 
 Environment variables. Set the ones a script reads in the agent's environment (the `env` block of
