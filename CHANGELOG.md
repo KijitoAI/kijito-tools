@@ -36,8 +36,10 @@
 - **`arm-session.sh --pane %N`** acts on a named pane of the current tmux server. Without it, `on`/`off`/
   `done`/`resume` run from a shell that is not the pane's own Claude Code session change nothing, exit 4,
   and print the armed panes and the exact `--pane` command (it used to report "AUTONOMY OFF" for the wrong
-  pane). `arm-session.sh on` run by the session also starts the backup heartbeat, which exits when that
-  session's `claude` does (`HEARTBEAT_WATCH_PID`).
+  pane). The session is recognised by its `claude` process, or, when that process has another name (a
+  versioned binary, a renamed wrapper), by the `CLAUDE_PID` Claude Code exports, when that pid is one of the
+  caller's ancestors. `arm-session.sh on` run by the session also starts the backup heartbeat, which exits
+  when that session's `claude` does (`HEARTBEAT_WATCH_PID`).
 - **Your own status line is kept** unless you pass `--statusline` (it was replaced). When no window is
   recorded, `myctx.sh` now says so on its output line (`[window ASSUMED, not measured: on a 200k window this
   is N%]`) and names the cause on stderr; the snippet says to act on the 200k figure unless the window is

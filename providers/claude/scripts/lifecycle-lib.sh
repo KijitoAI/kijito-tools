@@ -358,7 +358,8 @@ lc_hook_owns_pane() {
 
 # ── IS THE CALLER THIS PANE'S OWN CLAUDE CODE SESSION? ───────────────────────────────────────────
 # lc_caller_session <pane> -> 0 the process running this is the Claude Code session that owns <pane> (a
-# claude among its ancestors whose tty is the pane's tty); sets LC_CALLER_CLAUDE_PID to that claude.
+# claude among its ancestors - found by its name, or as the CLAUDE_PID Claude Code exports when that pid is
+# an ancestor - whose tty is the pane's tty); sets LC_CALLER_CLAUDE_PID to that claude.
 #   1 it is NOT: a plain shell (no claude among its ancestors and no CLAUDECODE in its environment), a
 #     headless claude (-p/--print, or no tty), or a CLAUDECODE inherited from a session that is alive but
 #     is not an ancestor (a tmux server started from inside Claude Code hands its environment to every pane).
@@ -371,7 +372,7 @@ lc_hook_owns_pane() {
 # shellcheck disable=SC2034  # read by the scripts that source this lib (arm-session.sh)
 LC_CALLER_CLAUDE_PID=""
 lc_caller_session() {
-  local pane=${1:-} p=$PPID i=0 found="" walked="" comm tty ptty tok cp
+  local pane=${1:-} p=$PPID i=0 found="" walked="" ancestors=" " comm tty ptty tok cp
   local -a argv=()
   LC_CALLER_CLAUDE_PID=""
   [ "${KIJITO_LC_TEST:-0}" = "1" ] && return 0
@@ -380,6 +381,7 @@ lc_caller_session() {
   while [ "$i" -lt 24 ]; do
     case "$p" in ''|*[!0-9]*) break ;; esac
     [ "$p" -gt 1 ] || { walked=1; break; }
+    ancestors="$ancestors$p "
     comm=$(ps -o comm= -p "$p" 2>/dev/null) || break
     _lc_argv "$p"
     if [ "${comm##*/}" = claude ] || [ "${argv[0]##*/}" = claude ]; then found=$p; break; fi
@@ -389,6 +391,18 @@ lc_caller_session() {
     esac
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); i=$((i + 1))
   done
+  # THE NAME IS A HEURISTIC; CLAUDE_PID AMONG OUR OWN ANCESTORS IS A MEASUREMENT. Claude Code sets
+  # CLAUDECODE=1 and CLAUDE_PID (its own pid) for the commands it runs. A claude whose process is not named
+  # claude (a versioned binary, a renamed wrapper, exec -a) is walked past above; when CLAUDE_PID is one of
+  # the pids just walked, that pid IS the session, and the -p and tty checks below apply to it. Only a
+  # CLAUDE_PID that is alive and NOT an ancestor reads as inherited (further down).
+  if [ -z "$found" ] && [ "${CLAUDECODE:-}" = "1" ]; then
+    cp=${CLAUDE_PID:-}
+    case "$cp" in
+      ''|*[!0-9]*) ;;
+      *) case "$ancestors" in *" $cp "*) found=$cp; _lc_argv "$cp" ;; esac ;;
+    esac
+  fi
   if [ -n "$found" ]; then
     for tok in "${argv[@]}"; do case "$tok" in -p|--print|--print=*) return 1 ;; esac; done
     tty=$(ps -o tty= -p "$found" 2>/dev/null | tr -d ' ')

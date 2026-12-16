@@ -13,7 +13,9 @@
 #      panes and print the exact --pane command; status still answers (exit 0) and adds the list;
 #   3. --pane %N acts on that pane (validated: a non-id and a pane that does not exist are refused, exit 2);
 #      `--pane <A> off` from pane B really disarms A, so A's self-clear refuses;
-#   4. a CLAUDECODE inherited from a live session that is not an ancestor does not count as a session.
+#   4. a CLAUDECODE inherited from a live session that is not an ancestor does not count as a session;
+#   6. a session whose claude is NOT named claude (a versioned binary, a renamed wrapper) still counts when
+#      its CLAUDE_PID is an ancestor: `on` from it succeeds and its heartbeat is tied to that pid.
 #
 #   bash tests/arm_session_pane_test.sh
 set -u
@@ -48,32 +50,43 @@ while IFS= read -r line; do
 done
 FAKE
 chmod +x "$T/bin/claude"
+# The same stand-in under a name that is not claude (Claude Code's own binary can be named for its version,
+# or run through a renamed wrapper), exporting what Claude Code exports to the commands it runs:
+# CLAUDECODE=1 and CLAUDE_PID, its own pid.
+sed 's/^out=\$1$/export CLAUDECODE=1 CLAUDE_PID=$$; out=$1/' "$T/bin/claude" > "$T/bin/2.1.348"
+chmod +x "$T/bin/2.1.348"
 # Pane ids of a fresh server start at %0, and a host may run a heartbeat for its own %0..%N (a watchdog is
 # found by its pane id alone). Burn ids until the next one is free of host watchdogs, so "a heartbeat
 # watches this pane" can only mean ours.
 tm new-session -d -s burn -x 120 -y 30 "sleep 600"
 for _ in $(seq 1 60); do
   n=$(( $(tm list-panes -a -F '#{pane_id}' | tr -d '%' | sort -n | tail -1) + 1 ))
-  pgrep -f "heartbeat-watchdog\.sh %$n\$" >/dev/null 2>&1 || pgrep -f "heartbeat-watchdog\.sh %$((n+1))\$" >/dev/null 2>&1 || break
+  pgrep -f "heartbeat-watchdog\.sh %$n\$" >/dev/null 2>&1 || pgrep -f "heartbeat-watchdog\.sh %$((n+1))\$" >/dev/null 2>&1 \
+    || pgrep -f "heartbeat-watchdog\.sh %$((n+2))\$" >/dev/null 2>&1 || break
   tm new-window -t burn "sleep 600"
 done
 tm new-session -d -s agent -x 200 -y 30 "env $ENVS bash -c \"'$T/bin/claude' '$T/out/a.out'; exec sleep 600\""
 PA=$(tm list-panes -t agent -F '#{pane_id}' | head -1)
 tm new-session -d -s human -x 200 -y 30 "env $ENVS bash --norc -i"
 PB=$(tm list-panes -t human -F '#{pane_id}' | head -1)
+tm new-session -d -s versioned -x 200 -y 30 "env $ENVS bash -c \"'$T/bin/2.1.348' '$T/out/v.out'; exec sleep 600\""
+PV=$(tm list-panes -t versioned -F '#{pane_id}' | head -1)
 [ -n "$PA" ] && [ -n "$PB" ] && grn "fixture: agent pane $PA (a stand-in claude) and a plain shell pane $PB" || { red "fixture: no panes"; exit 1; }
 sleep 0.5
 FAKEPID=$(pgrep -f "^bash $T/bin/claude" | head -1)
 [ -n "$FAKEPID" ] && grn "fixture: the stand-in claude runs as pid $FAKEPID" || red "fixture: cannot find the stand-in claude"
 
 # run_in <pane> <outfile> <command>: type the command into the pane and wait for its "[rc=N]" line.
+# A stand-in claude's pane records into its own file (a.out, v.out); a plain shell's into <outfile>.
 run_in() {
-  local pane=$1 f=$2 cmd=$3 i=0
+  local pane=$1 f=$2 cmd=$3 i=0 rec=""
   : > "$f"
-  if [ "$pane" = "$PA" ]; then
-    : > "$T/out/a.out"; tm send-keys -t "$pane" -l -- "$cmd"; tm send-keys -t "$pane" Enter
-    while [ "$i" -lt 100 ] && ! grep -q '^\[rc=' "$T/out/a.out"; do sleep 0.1; i=$((i+1)); done
-    cp "$T/out/a.out" "$f"
+  [ "$pane" = "$PA" ] && rec="$T/out/a.out"
+  [ "$pane" = "$PV" ] && rec="$T/out/v.out"
+  if [ -n "$rec" ]; then
+    : > "$rec"; tm send-keys -t "$pane" -l -- "$cmd"; tm send-keys -t "$pane" Enter
+    while [ "$i" -lt 100 ] && ! grep -q '^\[rc=' "$rec"; do sleep 0.1; i=$((i+1)); done
+    cp "$rec" "$f"
   else
     tm send-keys -t "$pane" -l -- "{ $cmd; } > '$f.tmp' 2>&1; echo \"[rc=\$?]\" >> '$f.tmp'; mv '$f.tmp' '$f'"
     tm send-keys -t "$pane" Enter
@@ -156,6 +169,20 @@ kill -0 "$HB" 2>/dev/null && red "the heartbeat outlived the claude it watches (
 grep -q "HEARTBEAT_EXIT target_pane=$PA the session that started this heartbeat (pid $FAKEPID) has ended" "$LC/lifecycle.log" \
   && grn "and the lifecycle log says why" || red "no exit line: $(grep HEARTBEAT "$LC/lifecycle.log" | tail -3)"
 HB=""
+
+echo "6. a session whose claude is not named claude still counts, through its CLAUDE_PID:"
+VPID=$(pgrep -f "^bash $T/bin/2\.1\.348" | head -1)
+[ -n "$VPID" ] && [ "$(ps -o comm= -p "$VPID" | sed 's|.*/||')" != claude ] \
+  && grn "fixture: the stand-in runs as pid $VPID, and its process is not named claude" || red "fixture: no versioned stand-in"
+run_in "$PV" "$T/out/6" "bash '$ARM' on"
+[ "$(rc_of "$T/out/6")" = 0 ] && grep -q "AUTONOMY ON (pane $PV)" "$T/out/6" && armed "$PV" \
+  && grn "on from it arms $PV (exit 0), as from a claude named claude" || red "on from a versioned claude: $(cat "$T/out/6")"
+grep -q "heartbeat started pane=$PV watch_pid=$VPID" "$LC/lifecycle.log" \
+  && grn "its heartbeat is tied to CLAUDE_PID ($VPID), the session itself" || red "heartbeat not tied to $VPID: $(grep "pane=$PV" "$LC/lifecycle.log")"
+run_in "$PV" "$T/out/6o" "bash '$ARM' off"
+[ "$(rc_of "$T/out/6o")" = 0 ] && grep -q "AUTONOMY OFF (pane $PV)" "$T/out/6o" && grn "off from it disarms $PV (exit 0)" || red "off from a versioned claude: $(cat "$T/out/6o")"
+# Its heartbeat ends with it (HEARTBEAT_WATCH_PID): never pkill by pane id, a host may watch the same id.
+tm send-keys -t "$PV" -l -- quit-fake-claude; tm send-keys -t "$PV" Enter
 
 echo
 echo "passed: $pass   failed: $fail"
