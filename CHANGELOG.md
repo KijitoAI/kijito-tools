@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`kijito-inbox-start.sh` sends your key only where you said.** It sends a key file to an API base and
+  leaves a producer sending it, and it took both from `--token-file` and `--api-base` (or the environment),
+  checking only that the base was an http(s) URL: one command, which a prompt-injected agent can write, could
+  send any one-line secret on the disk to any https host. It now applies the monitor's `--redeem-key` rule: a
+  base other than `https://api.kijito.ai` only when it equals `~/.config/kijito-inbox-monitor/api_base` (a
+  file of yours at mode `0600`), and a key file only at the monitor's key locations (`KEY_LOCATIONS`, not a
+  link). Each refusal exits 2 before anything starts or sends. The loop's allow list no longer includes the
+  script: starting the producer is a one-time setup step a person runs, and the producer survives `/clear`.
 - **The self-clear loop's own permissions, as one list.** After every `/clear` an armed pane runs commands
   by itself, and in default mode each one waited for an approval nobody was there to give. The README's
   "Unattended panes" now has one complete allow list (`providers/claude/loop-permissions.json`) and a table of

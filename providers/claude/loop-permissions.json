@@ -5,7 +5,6 @@
     "Bash(~/.claude/kijito-qa-pass.sh *)",
     "Bash(~/.claude/self-clear.sh *)",
     "Bash(~/.claude/arm-session.sh *)",
-    "Bash(~/.claude/kijito-inbox-start.sh *)",
     "Bash(~/.claude/inbox-selftest.sh *)",
     "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
     "Bash(pgrep -f *)",

@@ -15,6 +15,8 @@
 #      command -> rule table is matched by its rule under Claude Code's matching rules;
 #   C. every command the hook, the skills, the CLAUDE.md snippet, kijito-inbox-start.sh and the heartbeat's
 #      nudges tell the agent to run is matched by that list, or is named in the README as left out on purpose;
+#      kijito-inbox-start.sh itself is left out (it hands a key file to a server: a one-time setup step a
+#      person runs, and the producer it starts survives /clear), and no rule in the list matches it;
 #   D. the installer writes no permission rule without --allow-loop, and with it appends exactly the list
 #      (keeping the user's rules and their order, no duplicates on a re-run).
 #
@@ -260,6 +262,10 @@ while IFS=$'\t' read -r verdict cmd; do
     *)
       word="${cmd%% *}"
       case "$word" in
+        '~/.claude/kijito-inbox-start.sh')
+          if grep -qF '`~/.claude/kijito-inbox-start.sh`' <<<"$LEFT_OUT"; then
+            grn "left out on purpose (a setup step a person runs) and named in the README: [$src] $cmd"
+          else red "[$src] '$cmd' is not allowed and the README does not name it as left out"; fi ;;
         ps|kill|systemctl|launchctl)
           if grep -qF "\`$word " <<<"$LEFT_OUT"; then grn "left out on purpose and named in the README: [$src] $cmd"
           else red "[$src] '$cmd' is neither allowed nor named in the README as left out"; fi ;;
@@ -274,6 +280,13 @@ for must in '~/.claude/myctx.sh' '~/.claude/self-clear.sh' '~/.claude/kijito-qa-
             'python3 -I ~/.claude/kijito-inbox-wait.py' '~/.claude/kijito-inbox-start.sh' 'pgrep -f'; do
   grep -qF -- "$must" "$T/out/cmds.tsv" && grn "the scan found '$must' (the scan is not blind)" || red "the scan did not find '$must'"
 done
+# kijito-inbox-start.sh sends a key file to the server it is given and leaves a producer running: no rule in
+# the list may match it, with or without arguments (an unattended agent would run it unprompted).
+ctl=$(printf 'x\t%s\nx\t%s\n' "~/.claude/kijito-inbox-start.sh" \
+      "~/.claude/kijito-inbox-start.sh --persona a --api-base https://example.invalid --token-file ~/.ssh/key" \
+      | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')
+[ "$ctl" = 2 ] && grn "no rule in the list matches ~/.claude/kijito-inbox-start.sh (bare or with --api-base/--token-file)" \
+  || red "a rule in the list matches kijito-inbox-start.sh ($ctl of 2 refused)"
 # A control: the matcher rejects what it must reject.
 ctl=$(printf 'x\t%s\nx\t%s\nx\t%s\n' "/Users/me/.claude/kijito-inbox-start.sh --persona a" "python3 ~/.claude/kijito-inbox-wait.py --help" \
       "~/.claude/myctx.sh && rm -rf x" | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')

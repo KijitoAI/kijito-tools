@@ -79,6 +79,11 @@ NOT_A_LOCATION = (
      "a fixture key in a throwaway HOME, to test the launcher's file-over-inherited-env rule"),
     ("tests/armed_token_precedence_test.sh", "$T/alt_token",
      "a fixture key handed to the launcher through KIJITO_API_TOKEN_FILE in a temp dir"),
+    # kijito-inbox-start.sh trust tests: a secret OUTSIDE the key locations, which the script must refuse.
+    ("tests/inbox_start_trust_test.sh", "$H/elsewhere/.kijito_api_token",
+     "a fixture secret outside every key location, which kijito-inbox-start.sh must refuse to send"),
+    ("tests/inbox_start_trust_test.sh", "$H/.claude/../elsewhere/.kijito_api_token",
+     "a '..' path out of ~/.claude that kijito-inbox-start.sh must refuse (it resolves to the fixture above)"),
 )
 
 # ── (ii) variables that hold a PATH to a key, with the default path they fall back to ──────────────────────────

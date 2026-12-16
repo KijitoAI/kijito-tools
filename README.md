@@ -275,7 +275,16 @@ running for your persona (the install says so), run:
 ```
 
 It checks, in order, that there is a persona, that `kijito-inbox-monitor` is installed, and that an
-API key exists — and when one is missing it prints the exact fix and exits `2`. (Signed in through
+API key exists — and when one is missing it prints the exact fix and exits `2`. It talks to
+`https://api.kijito.ai`, or to your own server when you name its base in
+`~/.config/kijito-inbox-monitor/api_base` (one line, a file of yours at mode `0600`); `--api-base` and
+`$KIJITO_BASE` may only repeat that base, and any other base is refused. The key comes from
+`--token-file` (or `$KIJITOMON_TOKEN_FILE`), else the first of `~/.claude/.kijito_api_token.<name>`,
+`~/.claude/.kijito_api_token` and `~/.config/kijito-inbox-monitor/token` that exists, and must be one of
+the monitor's key files (`~/.config/kijito-inbox-monitor/token[.<name>]`, `~/.config/kijito/api_token`,
+`~/.claude/.kijito_api_token[.<name>]`, the file itself rather than a link). Both refusals exit `2` before
+anything starts: the producer sends the key to that server for as long as it runs, so neither a flag nor
+an environment value (which a prompt-injected agent could write) may choose them. (Signed in through
 OAuth? Your agent can mint a read-only key from its own session, with your OK:
 `kijito_api_key(action="create", name=…, scopes=["memory.read"])`, then run the one redeem command
 the reply gives, which saves the key to `~/.config/kijito-inbox-monitor/token` itself so the key never
@@ -466,7 +475,6 @@ widen anything.
       "Bash(~/.claude/kijito-qa-pass.sh *)",
       "Bash(~/.claude/self-clear.sh *)",
       "Bash(~/.claude/arm-session.sh *)",
-      "Bash(~/.claude/kijito-inbox-start.sh *)",
       "Bash(~/.claude/inbox-selftest.sh *)",
       "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
       "Bash(pgrep -f *)",
@@ -496,7 +504,6 @@ the agent to run, and the rule that allows it:
 | `~/.claude/kijito-qa-pass.sh` | `kijito-qa-memory` | `Bash(~/.claude/kijito-qa-pass.sh *)` |
 | `~/.claude/self-clear.sh` | snippet, heartbeat nudge | `Bash(~/.claude/self-clear.sh *)` |
 | `~/.claude/arm-session.sh on` / `off` / `done` / `resume` / `status` | snippet, heartbeat nudge | `Bash(~/.claude/arm-session.sh *)` |
-| `~/.claude/kijito-inbox-start.sh --persona '<p>'` | hook, `kijito-start`, the waiter's exit 2 | `Bash(~/.claude/kijito-inbox-start.sh *)` |
 | `~/.claude/inbox-selftest.sh --persona <p>` | `kijito-inbox-start.sh` | `Bash(~/.claude/inbox-selftest.sh *)` |
 | `python3 -I ~/.claude/kijito-inbox-wait.py --persona '<p>' --events '<stream>'` (and `--help`) | hook, `kijito-start`, `kijito-inbox-start.sh` | `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)` |
 | `pgrep -f "^tail -n 0 -F .*<stream>"` | hook, `kijito-start` | `Bash(pgrep -f *)` |
@@ -508,10 +515,12 @@ the agent to run, and the rule that allows it:
 
 Needs no rule: starting the cold-boot subagent (the Agent tool), and read-only commands inside the
 working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still ask (or are refused under
-`dontAsk`): `ps -eo pid,etime,command | grep …` and `kill <pid>` for stacked inbox consumers, restarting
-the inbox producer (`systemctl --user …`, `launchctl kickstart …`), and writing the project `CLAUDE.md`
-(optional: the current-state note is designated on the server; add `Edit(./CLAUDE.md)` if you want the
-agent to record its ID there too). The rules for the work itself are yours to add.
+`dontAsk`): `~/.claude/kijito-inbox-start.sh` (starting the inbox producer is a one-time setup step a
+person runs, and the producer survives `/clear`, so the loop never needs it), `ps -eo pid,etime,command |
+grep …` and `kill <pid>` for stacked inbox consumers, restarting the inbox producer (`systemctl --user …`,
+`launchctl kickstart …`), and writing the project `CLAUDE.md` (optional: the current-state note is
+designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too). The
+rules for the work itself are yours to add.
 
 A Bash rule matches the command text as typed, so these match the commands as the hook and the skills
 write them (`~/.claude/...`); if your agent runs a script by its full path, add the same rule with that
@@ -569,8 +578,8 @@ in the shell that runs `claude-armed.sh`, and the installer's in the shell that 
 | `KIJITO_MODE` | on | `off`: run without Kijito (generic catch-up prompt, no connector check). |
 | `KIJITO_LC_DIR` | `~/.claude/.lifecycle` | Where the arm, disarm and done markers, the QA pass token, the window records and `lifecycle.log` live. |
 | `KIJITOMON_BIN` | found on `PATH`, then `~/.local/bin`, `/usr/local/bin` | The `kijito-inbox-monitor` program, if it lives somewhere else. |
-| `KIJITOMON_TOKEN_FILE` | the first that exists of `~/.claude/.kijito_api_token.<persona>`, `~/.claude/.kijito_api_token`, `~/.config/kijito-inbox-monitor/token` | The API key file `inbox-selftest.sh` and `kijito-inbox-start.sh` use. |
-| `KIJITO_BASE` | `https://api.kijito.ai` | The Kijito API that `inbox-selftest.sh` and `kijito-inbox-start.sh` talk to. |
+| `KIJITOMON_TOKEN_FILE` | the first that exists of `~/.claude/.kijito_api_token.<persona>`, `~/.claude/.kijito_api_token`, `~/.config/kijito-inbox-monitor/token` | The API key file `inbox-selftest.sh` and `kijito-inbox-start.sh` use. `kijito-inbox-start.sh` accepts only the monitor's key files (see [Proving the inbox wake path](#proving-the-inbox-wake-path)). |
+| `KIJITO_BASE` | `https://api.kijito.ai` | The Kijito API that `inbox-selftest.sh` and `kijito-inbox-start.sh` talk to. `kijito-inbox-start.sh` accepts another base only when `~/.config/kijito-inbox-monitor/api_base` (yours, mode `0600`) names the same one. |
 | `KIJITOMON_UA` | `kijito-inbox-selftest/1.0` | The User-Agent of the self-test's requests. |
 | `KIJITO_TOOLS_FETCH_TIMEOUT` | `15` | Seconds the installer waits for its `origin/main` freshness check (git checkouts only). |
 | `KIJITO_TOOLS_MAIN_REMOTE` | `origin` | The remote whose `main` `--from-main` installs (git checkouts only). |
@@ -624,6 +633,7 @@ bash tests/skills_prefix_test.sh             # the skills accept any Kijito tool
 bash tests/recycle_target_test.sh            # one recycle target (about 60%) everywhere
 bash tests/readme_parity_test.sh             # the packaged README is the repo README
 bash tests/loop_permissions_test.sh          # every command the loop runs after a /clear is allowed by one list
+bash tests/inbox_start_trust_test.sh         # kijito-inbox-start.sh sends a key only from a key file, only where you said
 bash tests/pointer_designation_test.sh       # the skills designate the current-state note as the pointer
 bash tests/measure_schedule_test.sh          # the snippet says when to measure context
 bash tests/arm_session_pane_test.sh          # arm-session.sh --pane, and no silent action on the wrong pane
