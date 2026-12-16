@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+- **The self-clear loop's own permissions, as one list.** After every `/clear` an armed pane runs commands
+  by itself, and in default mode each one waited for an approval nobody was there to give. The README's
+  "Unattended panes" now has one complete allow list (`providers/claude/loop-permissions.json`) and a table of
+  every command the hook, skills, snippet and heartbeat can tell the agent to run with the rule that matches
+  it, and says plainly that the loop needs that list or auto mode (`dontAsk` and `denyInsteadOfPrompting`
+  keep a pane moving only by refusing, so they need the list too). `install.sh --allow-loop` appends exactly
+  that list to `permissions.allow` (backup first, your rules kept); without the flag the installer writes no
+  permission rule. The SessionStart hook and `kijito-inbox-start.sh` now print the installed scripts as
+  `~/.claude/…` (they printed an absolute path, which a `~/.claude/…` rule does not match).
+- **The current-state note is designated as the persona's pointer.** `kijito-start` (new persona) and
+  `kijito-qa-memory` designate it with `kijito_persona(action="set_pointer", persona, memory_id)` (REST
+  `POST /api/persona/pointer`) and check that `kijito_startup` then opens with
+  `## Your current state (pointer [<id>])`; `kijito-start` designates an existing but undesignated note
+  instead of writing a second one. Recording the id in the project `CLAUDE.md` is now optional.
+- **When to measure.** The CLAUDE.md snippet says to run `myctx.sh` at each natural boundary (after a step,
+  before a long one, after any large tool output), never estimating; the README has a troubleshooting
+  section ("It never clears": the agent never measured).
+- **`arm-session.sh --pane %N`** acts on a named pane of the current tmux server. Without it, `on`/`off`/
+  `done`/`resume` run from a shell that is not the pane's own Claude Code session change nothing, exit 4,
+  and print the armed panes and the exact `--pane` command (it used to report "AUTONOMY OFF" for the wrong
+  pane). `arm-session.sh on` run by the session also starts the backup heartbeat, which exits when that
+  session's `claude` does (`HEARTBEAT_WATCH_PID`).
+- **Your own status line is kept** unless you pass `--statusline` (it was replaced). When no window is
+  recorded, `myctx.sh` now says so on its output line (`[window ASSUMED, not measured: on a 200k window this
+  is N%]`) and names the cause on stderr; the snippet says to act on the 200k figure unless the window is
+  known to be 1M.
+- **A packaged install inside a git-repo HOME installs**: the branch check applies only when kijito-tools is
+  the top of the work tree (a dotfiles HOME made the npx copy look like a branch and refused it). The PyPI
+  launcher runs the installer in your folder, so `pipx run kijito-tools --persona <name>` marks your project
+  (it wrote the marker inside the package).
+- The installer's closing "Next:" list has the loop's opt-in step; the README lists every environment
+  variable the scripts read, says three skills, says the subagent check (exit 6) cannot fire today, names
+  Node.js and how to install tmux, and links https://kijito.ai/docs/self-clearing.
+
 ## 0.2.26
 
 - **Vendored inbox monitor re-imported** (kijito-inbox-monitor f560c234, README only): the Claude Code
