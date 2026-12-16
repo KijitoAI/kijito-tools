@@ -38,7 +38,7 @@ kijito_presence(persona="<you>", status="mid kijito-qa-memory — inbox frozen")
 Enumerate EVERY candidate insight from this session — don't filter yet:
 - decisions made · findings/results · bugs found · lessons & gotchas · reusable recipes/commands · state changes · things you now believe that you didn't before · corrections to prior belief.
 
-For each candidate ask: **"Is this already an atomic memory?"** If not, write it now with `kijito_remember`:
+For each candidate ask: **"Is this already an atomic memory?"** If not, write it now with `kijito_remember` (`kijito_remember_batch` writes several in one call):
 - one insight per memory (if you wrote "5 things about X", that's 5 memories);
 - front-load the exact words a later search/teammate would use;
 - set `persona` + `project`; pick honest `importance` (don't inflate; 0.85+ never decays).
@@ -52,6 +52,8 @@ Only move on when BOTH questions return nothing.
 ## Phase 2 — CORRECT / STALENESS
 
 `kijito_recall` each topic you touched this session. For every memory that is now **wrong or changed** → `kijito_correct` (fades old + links the fix; never edit history). **Obsolete** → `kijito_fade`. Operational/"how X works" memories are the most dangerous when stale — verify against reality (code/config/files) before trusting or correcting.
+
+`kijito_dream` is optional here. The Kijito server's own instructions suggest it at wrap-up to consolidate (decay, links, themes), and the self-clear loop's allow list allows it, so an unattended pane can run it without a prompt. It cannot retire a false fact, so it never replaces the corrections and fades above; skip it when the pass is already long.
 
 ⚠️ **Correcting a memory ROTS every `[[id]]` link pointing AT it, and nothing warns you.** `kijito_correct` links *forward* (corpse → truth), but nothing traverses *backward*, so a live memory citing the old id now points at a record the system itself believes is false. **The more disciplined you are, the more rot you generate — correcting well is what causes it.** So after each correction, find its inbound citers and re-point them at the live id (`kijito_update` with `structural=true`, which preserves the staleness clock because bracketed digits carry no meaning). ⚠️ A dead target announces itself in `kijito_get` — its `Status:` line reads `retired (believed-false — corrected; …)`; in recall/startup/browse output, which carries no Status line, **check `importance` (retired ≈ 0.1) and `confidence` (≈ 0.05) instead.**
 

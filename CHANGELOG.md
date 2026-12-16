@@ -1,5 +1,63 @@
 # Changelog
 
+## Unreleased
+
+- **An armed pane is told when its measured context passes the recycle target.** Measuring was the agent's
+  job alone: the snippet's "When to measure" rule was all that stood between an agent and running past about
+  60% into a compaction (fourth cold eval, stall 3), and the status line computed the figure but only the
+  person saw it. The status line now also records it (`~/.claude/.lifecycle/ctx-used.<session id>`, only when
+  Claude Code passed it the window, so never over an assumed one), and a new PostToolUse hook,
+  `recycle-hint.sh`, reads it after each tool call. On an armed pane's own session, the first tool call that
+  finds the figure at or past the target adds one line of context: measure with `~/.claude/myctx.sh` and, at
+  the next clean boundary, run the memory pass and then `self-clear.sh`. Once per crossing (a marker, made
+  atomically, since parallel tool calls run the hook at the same time; removed when a compaction brings the
+  figure back under the target). Silent and exit 0 everywhere else: an unarmed pane, a headless `claude -p` or
+  a subagent in the pane, the kill switch, no measured figure, input it cannot read. The installer merges it
+  into `hooks.PostToolUse` like the SessionStart hooks (backup, `jq`, idempotent, your own hooks kept).
+  `tests/recycle_hint_test.sh` runs it under a real pane of a private tmux server.
+- **`kijito_dream` and the batch twins are on the loop's allow list.** The Kijito server's own instructions,
+  which every connected client receives, end a session's wrap-up with "then `kijito_dream` to consolidate",
+  so an armed pane that followed them at the end of its memory pass met a permission menu (fourth cold eval,
+  stall 2). `--allow-loop` and the README's list now name `kijito_dream`, `kijito_remember_batch` and
+  `kijito_get_batch` under all three connections: 17 tools, 66 rules (was 14 and 57). `kijito-qa-memory`
+  names `kijito_dream` as optional (it cannot retire a false fact, so it never replaces the corrections and
+  fades) and `kijito_remember_batch` for writing several memories at once, and `kijito-start` names
+  `kijito_get_batch`. `kijito_dream` runs with the key's `memory.dream` scope, the fourth of the four the guide
+  asks for.
+- **The installer no longer offers auto mode as an equal way out.** Run without `--allow-loop`, its self-clear
+  section said "or run the pane in auto mode" with no caveat (fourth cold eval, stall 5). It now says what the
+  README says: auto mode is not enough on its own, because after 3 blocks in a row or 20 in total it pauses and
+  Claude Code resumes prompting. Both with and without `--allow-loop` it recommends, for a pane meant to run for
+  days, the allow list together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`.
+- **The loop's allow list lets the loop run, not the work, and the README and installer say so.** The list (and
+  `--allow-loop`) covers only the loop's own commands, so in default mode a pane stopped on the first edit or
+  test run of its task after a `/clear`, and under `dontAsk` or `denyInsteadOfPrompting` every one of them was
+  refused (fourth cold eval, stall 1). README "Unattended panes" and the installer's self-clear section now say
+  the work needs its own rules (its edits, its test and build commands), or `--permission-mode acceptEdits`
+  (or auto mode) together with `"denyInsteadOfPrompting": true`, and that under `dontAsk` or
+  `denyInsteadOfPrompting` a pane with only the loop's rules refuses every edit. The troubleshooting entry for
+  a pane stuck on a prompt tells the loop's commands from the work's.
+- **A stream nobody writes is not an inbox to arm.** The person runs `kijito-inbox-start.sh`, then logs out or
+  reboots: that producer is gone, its stream file stays, and with no supervisor nothing restarts it. The
+  SessionStart hook still printed the arm block for that file, so the agent waited on a stream nothing writes
+  and told nobody (fourth cold eval, stall 4). With no supervisor and a stream that no running producer writes,
+  the hook now says what it says with no stream: the inbox is not running here; starting it again is the
+  person's step; unattended, write "inbox not running" in the report; either way peek with
+  `kijito_hive_inbox(..., mark_read=false)` at your own boundaries and carry on. No waiter and no Monitor line.
+  A supervised producer's text is unchanged, and "could not check" is never read as down. `kijito-start` says
+  the same, and the README's "Proving the inbox wake path" says that a producer started by
+  `kijito-inbox-start.sh` stops at logout or reboot and how to supervise one (the monitor's launchd template or
+  systemd user unit), with a troubleshooting entry for `inbox not running`.
+- **A supervised producer that is down is the person's to restart.** `kijito-start` told the agent to "restart
+  THAT" (`systemctl --user …` / `launchctl kickstart …`), and the hook's producer lines and the waiter's NO
+  STREAM line put "Start it:" or "until restarted:" in front of the command, while the loop's allow list leaves
+  both to prompt on purpose: an unattended pane that obeyed stopped on a permission menu. All of them now say
+  the same (the lib's `kijito_supervised_down_step`): restarting it is the person's call; if someone is
+  attending, tell them the one command, or run it if they approve the prompt; unattended, write
+  "inbox producer down" in the report and do not run it; either way peek at the mail at your own boundaries and
+  carry on, and never start a second, unsupervised producer beside it. Neither command was added to the allow
+  list. `tests/loop_permissions_test.sh` part G pins it on the hook, the waiter, `kijito-start` and the lib.
+
 ## 0.2.28
 
 - **The post-publish README check waits for the registry.** npm accepts a publish minutes before its CDN

@@ -24,6 +24,12 @@
 #      persona marker and no stream, with no stream and the monitor installed, and with a stream and no
 #      producer; on the waiter's no-stream line, the lib's sentence, the skills, the snippet, the autosend
 #      prompt and the heartbeat's nudges. Controls: the 0.2.27 wording of each fails, the person's step passes.
+#   G. a SUPERVISED producer that is down is the person's to restart: every text that names systemctl/launchctl
+#      for it (the hook's producer lines, the waiter's NO STREAM line, kijito-start, the lib) makes it the person's
+#      call (attended: tell them, or run it with their approval; unattended: "inbox producer down" in the report,
+#      peek, carry on), never "restart THAT" / "Start it: <command>" (the fourth cold eval: the allow list leaves
+#      those to prompt on purpose, so an unattended pane told to restart one stopped on a menu), and no rule in
+#      the list matches either command.
 #   D. the installer writes no permission rule without --allow-loop, and with it appends exactly the list
 #      (keeping the user's rules and their order, no duplicates on a re-run), and says once that the rules
 #      apply to every session and that kijito_persona also allows retire, merge and rename;
@@ -31,6 +37,10 @@
 #      snippet, and each one is allowed under each of the three connections the README names, with no
 #      wildcard and nothing that reaches kijito_admin, kijito_api_key, kijito_configure, kijito_unlock or
 #      kijito_theme (those five are named in the README as left out). A new mention without a rule fails.
+#      kijito_dream is among them (the fourth cold eval, 2026-12-16, stall 2): the Kijito server's own MCP
+#      instructions end a session's wrap-up with "then `kijito_dream` to consolidate", so an armed pane that
+#      follows them at the end of its memory pass met a permission menu; kijito-qa-memory names it as optional,
+#      and kijito_remember_batch / kijito_get_batch (the several-at-once forms) are named and allowed too.
 #
 #   bash tests/loop_permissions_test.sh
 set -u
@@ -91,9 +101,16 @@ out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor"); printf '%s\n'
 mkdir -p "$T/inst/.local/state/kijito-inbox-monitor"
 printf '{"event": "armed", "persona": "alice"}\n' > "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
 out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor"); printf '%s\n' "$out" > "$T/out/hook-stream.txt"
-grep -qF 'Bash(command="python3 -I ~/.claude/kijito-inbox-wait.py --persona' <<<"$out" \
-  && grn "hook, stream known: the waiter is python3 -I ~/.claude/kijito-inbox-wait.py" \
-  || red "hook, stream known: $(grep -n 'kijito-inbox-wait' <<<"$out")"
+# The same stream with its producer running (a pgrep that answers for the producer, and for no consumer): the
+# arming block, whose waiter line must be the installed spelling. (With no producer and no supervisor the stream
+# is a dead one, and the hook arms nothing there: part F.)
+mkdir -p "$T/shims-up"; cp "$T/shims/"* "$T/shims-up/"
+printf '#!/usr/bin/env bash\ncase "$*" in *tail*) exit 1 ;; *monitor*) echo 4242; exit 0 ;; esac\nexit 1\n' > "$T/shims-up/pgrep"
+chmod +x "$T/shims-up/pgrep"
+out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor" PATH="$T/shims-up:/usr/bin:/bin:${PATH}"); printf '%s\n' "$out" > "$T/out/hook-stream-up.txt"
+grep -qF 'Bash(command="python3 -I ~/.claude/kijito-inbox-wait.py --persona' <<<"$out" && grep -q "producer: UP for 'alice'" <<<"$out" \
+  && grn "hook, stream known and its producer up: the waiter is python3 -I ~/.claude/kijito-inbox-wait.py" \
+  || red "hook, stream known: $(grep -n -e 'kijito-inbox-wait' -e 'producer:' <<<"$out")"
 # The waiter's own NO STREAM line (installed copy, no supervisor): the agent reads it when it arms on nothing.
 out=$(cd "$T/proj" && env -u CLAUDE_PROJECT_DIR -u KIJITOMON_BIN HOME="$T/inst" PATH="$T/shims:/usr/bin:/bin:${PATH}" \
       python3 -I "$T/inst/.claude/kijito-inbox-wait.py" --persona alice --events "$T/inst/no-such-stream.ndjson" 2>&1); rc=$?
@@ -242,7 +259,8 @@ src = {
     "kijito-start": rd(os.path.join(cl, "skills", "kijito-start", "SKILL.md")),
     "kijito-qa-memory": rd(os.path.join(cl, "skills", "kijito-qa-memory", "SKILL.md")),
     "hook(no stream)": rd(os.path.join(out, "hook-nostream.txt")),
-    "hook(stream)": rd(os.path.join(out, "hook-stream.txt")),
+    "hook(stream, no producer)": rd(os.path.join(out, "hook-stream.txt")),
+    "hook(stream, producer up)": rd(os.path.join(out, "hook-stream-up.txt")),
     "hook(no stream, monitor)": rd(os.path.join(out, "hook-nostream-monitor.txt")),
     "waiter(no stream)": rd(os.path.join(out, "waiter-nostream.txt")),
     "kijito-inbox-start": rd(os.path.join(out, "inbox-start.txt")),
@@ -346,7 +364,7 @@ jq '.permissions = {allow: ["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"], den
 inst >/dev/null
 jq -e '.permissions.allow == ["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"] and .permissions.deny == ["Bash(rm *)"]' "$H/.claude/settings.json" >/dev/null \
   && grn "a plain re-install leaves the user's own rules exactly as they were" || red "plain re-install changed permissions: $(jq -c .permissions "$H/.claude/settings.json")"
-out=$(inst --allow-loop); rc=$?
+out=$(inst --allow-loop); rc=$?; out_allow=$out
 want=$(jq -c '["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"] + (.allow - ["Bash(~/.claude/myctx.sh *)"])' "$RULES")
 got=$(jq -c '.permissions.allow' "$H/.claude/settings.json")
 [ "$rc" = 0 ] && [ "$got" = "$want" ] && grn "--allow-loop appends exactly the list after the user's rules (order kept, nothing doubled)" \
@@ -366,8 +384,45 @@ grep -q 'apply to EVERY Claude Code session on this machine, not only to armed p
   && grn "--allow-loop says once: the rules apply to every session, and kijito_persona also allows retire, merge and rename" \
   || red "--allow-loop output lacks the every-session / kijito_persona note: $out"
 out=$(inst)
-grep -q -- '--allow-loop' <<<"$out" && grep -q 'permission-mode auto' <<<"$out" \
-  && grn "a plain install says the loop needs its commands allowed, and the two ways" || red "plain install output does not name --allow-loop: $out"
+# The installer's own lines wrap, so read them as one text. Auto mode is offered only with its fallback (the
+# fourth cold eval, stall 5: "or run the pane in auto mode: …" offered it as an equal way out, with no caveat).
+flat=$(tr '\n' ' ' <<<"$out" | tr -s ' ')
+if grep -q -- '--allow-loop' <<<"$out" \
+   && grep -qF 'Auto mode (~/.claude/claude-armed.sh --permission-mode auto) is not enough on its own' <<<"$flat" \
+   && grep -qF 'if its classifier blocks an action 3 times in a row or 20 times in total, auto mode pauses and Claude Code resumes prompting' <<<"$flat" \
+   && ! grep -qF 'or run the pane in auto mode:' <<<"$out"; then
+  grn "a plain install says the loop needs its commands allowed (--allow-loop), and auto mode only with its fallback to prompts"
+else red "plain install output (--allow-loop, auto mode's fallback): $out"; fi
+for o in plain allow; do
+  if [ "$o" = plain ]; then f=$flat; else f=$(tr '\n' ' ' <<<"$out_allow" | tr -s ' '); fi
+  grep -qF 'For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or "denyInsteadOfPrompting": true under permissions in ~/.claude/settings.json' <<<"$f" \
+    && grep -qF 'anything not allowed is then refused instead of waited on' <<<"$f" \
+    && grn "$o install: for a days-long pane, the allow list with dontAsk or denyInsteadOfPrompting" \
+    || red "$o install: no dontAsk / denyInsteadOfPrompting recommendation: $f"
+done
+# The list is the LOOP's, not the work's (the fourth cold eval, stall 1): with only these rules a default-mode pane
+# stops on the first edit or test run of its task, and under dontAsk or denyInsteadOfPrompting every one of them is
+# refused. The installer (with and without --allow-loop) and the README say so, and name the ways out.
+for o in plain allow; do
+  if [ "$o" = plain ]; then f=$flat; else f=$(tr '\n' ' ' <<<"$out_allow" | tr -s ' '); fi
+  grep -qF "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits, its test and build commands), or --permission-mode acceptEdits (or auto mode) together with \"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused, so a pane with only the loop's rules refuses every edit its work needs." <<<"$f" \
+    && grn "$o install: the loop's rules are not the work's (its own rules, or acceptEdits/auto with denyInsteadOfPrompting)" \
+    || red "$o install: no 'the loop, not the work' paragraph: $f"
+done
+python3 - "$REPO/README.md" <<'PY' && grn "README: the list lets the loop run, not the work (rules for the work, or acceptEdits/auto with denyInsteadOfPrompting; refused under dontAsk)" \
+  || red "README: the 'loop, not the work' paragraph is missing or incomplete"
+import sys
+s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
+p = s.split("**The list lets the loop run, not the work.**", 1)
+ok = len(p) == 2
+t = p[1].split("```", 1)[0] if ok else ""
+need = ["`--allow-loop`", "`Edit`", "`Bash(npm test)`", "`--permission-mode acceptEdits`", "auto mode",
+        '`"denyInsteadOfPrompting": true`', "Under `dontAsk` or `denyInsteadOfPrompting`", "refused rather than asked",
+        "refuses every edit its work needs", "its test and build commands still need rules"]
+miss = [n for n in need if n not in t]
+if miss: print("missing:", miss)
+sys.exit(0 if ok and not miss else 1)
+PY
 
 H2="$T/h2"; mkdir -p "$H2/.claude"; printf '{"permissions": {"allow": "Bash(npm test)"}}\n' > "$H2/.claude/settings.json"
 before=$(cat "$H2/.claude/settings.json")
@@ -392,7 +447,8 @@ src = {
     "kijito-start": rd(cl + "/skills/kijito-start/SKILL.md"),
     "kijito-qa-memory": rd(cl + "/skills/kijito-qa-memory/SKILL.md"),
     "hook(no stream)": rd(out_dir + "/hook-nostream.txt"),
-    "hook(stream)": rd(out_dir + "/hook-stream.txt"),
+    "hook(stream, no producer)": rd(out_dir + "/hook-stream.txt"),
+    "hook(stream, producer up)": rd(out_dir + "/hook-stream-up.txt"),
     "hook(no stream, monitor)": rd(out_dir + "/hook-nostream-monitor.txt"),
     "waiter(no stream)": rd(out_dir + "/waiter-nostream.txt"),
     "heartbeat nudge": "\n".join(re.findall(r'prompt="([^"]*)"', rd(cl + "/scripts/heartbeat-watchdog.sh"))),
@@ -463,6 +519,19 @@ python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" > "$T/out/e.txt"; 
 while IFS= read -r l; do echo "  $l"; done < "$T/out/e.txt"
 pass=$((pass + $(grep -c '^ok ' "$T/out/e.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/e.txt")))
 [ "$rc" = 0 ] || [ "$(grep -c '^FAIL ' "$T/out/e.txt")" -gt 0 ] || red "the MCP check exited $rc with no FAIL line"
+for t in kijito_dream kijito_remember_batch kijito_get_batch; do
+  miss=""
+  for p in mcp__kijito__ mcp__plugin_kijito_kijito__ mcp__claude_ai_Kijito_ai__; do
+    jq -e --arg r "$p$t" '.allow | index($r) != null' "$RULES" >/dev/null || miss="$miss $p$t"
+  done
+  [ -z "$miss" ] && grn "$t is allowed under all three connections" || red "$t is not allowed:$miss"
+done
+python3 - "$REPO/README.md" <<'PY' && grn "the README says kijito_dream is there because the server's own instructions end the wrap-up with it" \
+  || red "the README does not say why kijito_dream is allowed"
+import sys
+s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
+sys.exit(0 if "`kijito_dream` is there because the Kijito server's own instructions" in s and "`memory.dream`" in s else 1)
+PY
 # Controls: the check must fail for a new mention with no rule, for a wildcard, and for a prefix rule.
 out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'TEXT:then run `kijito_goals(persona="<P>")`'); rc=$?
 [ "$rc" = 1 ] && grep -q '^FAIL  kijito_goals (named by planted' <<<"$out" \
@@ -575,6 +644,25 @@ for f in hook-nostream hook-nostream-monitor; do
     grn "[$f] no stream: arm nothing, note \"inbox not set up\", peek with mark_read=false, carry on"
   else red "[$f] no stream: $(sed -n '/INBOX WAKE/,$p' <<<"$o")"; fi
 done
+# A stream file with NO producer writing it and no supervisor (the person ran kijito-inbox-start.sh, then logged out
+# or rebooted: the fourth cold eval, stall 4). The hook used to print the arm block for it, so the agent waited on
+# a file nothing writes and told nobody. Now: what the no-stream case says, with "inbox not running".
+o=$(cat "$T/out/hook-stream.txt")
+if ! grep -q 'Bash(command=' <<<"$o" && ! grep -q 'Monitor(command=' <<<"$o" && ! grep -q 'arm exactly one' <<<"$o" \
+   && grep -q 'INBOX WAKE — the inbox is not running here; the loop works without it' <<<"$o" \
+   && grep -q '^2) The inbox is not running here for this persona' <<<"$o" \
+   && grep -q '"inbox not running"' <<<"$o" && grep -qF 'kijito_hive_inbox(persona="alice", unread_only=true, mark_read=false)' <<<"$o" \
+   && grep -q 'carry on with the work' <<<"$o" && grep -q "producer: NOT running for 'alice'" <<<"$o" \
+   && [ "$(grep -c 'kijito-inbox-start.sh' <<<"$o")" = 1 ]; then
+  grn "[hook(stream, no producer)] a stream nobody writes, no supervisor: arm nothing, \"inbox not running\", the person's step once, peek, carry on"
+else red "[hook(stream, no producer)] dead stream: $(sed -n '/^2)/p;/INBOX WAKE/,$p' <<<"$o")"; fi
+f=$(tr '\n' ' ' < "$REPO/providers/claude/skills/kijito-start/SKILL.md")
+grep -qF 'arm nothing on it and see "Producer down"' <<<"$f" && grep -qF '`inbox not running` when a stream exists but nothing writes it' <<<"$f" \
+  && grn "[kijito-start] a stream nothing writes: arm nothing on it, and \`inbox not running\` in the report" \
+  || red "[kijito-start] says nothing about a stream nothing writes"
+grep -q '^\[INBOX WAKE — how mail reaches this session\]' "$T/out/hook-stream-up.txt" \
+  && grn "[hook(stream, producer up)] a stream its producer writes: the arming block, as before" \
+  || red "[hook(stream, producer up)] $(grep 'INBOX WAKE' "$T/out/hook-stream-up.txt")"
 grep -q 'producer: DOWN — no events will arrive until one is started.' "$T/out/hook-nostream-monitor.txt" \
   && ! grep -qiE 'systemctl|launchctl' "$T/out/hook-nostream-monitor.txt" \
   && grn "[hook(no stream, monitor)] the monitor is installed and nothing supervises it: DOWN, no supervisor command" \
@@ -606,6 +694,76 @@ printf '%s\n' 'Backup heartbeat: this pane has been idle. Make sure your wake-ca
 for c in snippet:old-snippet heartbeat:old-nudge; do
   python3 "$T/arm.py" "${c%%:*}=$T/out/ctl-${c#*:}.txt" >/dev/null && red "control: the 0.2.27 wording (${c#*:}) passes the arm check" \
     || grn "control: the 0.2.27 wording (${c#*:}) fails the arm check"
+done
+
+echo "G. a supervised producer that is down: restarting it is the person's call"
+# A systemd user unit is installed for the persona (a systemctl that lists one), and no producer runs.
+mkdir -p "$T/shims-sd"; cp "$T/shims/"* "$T/shims-sd/"
+cat > "$T/shims-sd/systemctl" <<'SHIM'
+#!/usr/bin/env bash
+case "$*" in *list-unit-files*kijito-inbox-monitor*) echo "kijito-inbox-monitor@.service indirect enabled"; exit 0 ;; esac
+exit 1
+SHIM
+chmod +x "$T/shims-sd/systemctl"
+mkdir -p "$T/inst/.local/state/kijito-inbox-monitor"
+printf '{"event": "armed", "persona": "alice"}\n' > "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
+hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor" PATH="$T/shims-sd:/usr/bin:/bin:${PATH}" > "$T/out/hook-sup-stream.txt"
+rm -f "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
+hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor" PATH="$T/shims-sd:/usr/bin:/bin:${PATH}" > "$T/out/hook-sup-nostream.txt"
+(cd "$T/proj" && env -u CLAUDE_PROJECT_DIR -u KIJITOMON_BIN HOME="$T/inst" PATH="$T/shims-sd:/usr/bin:/bin:${PATH}" \
+   python3 -I "$T/inst/.claude/kijito-inbox-wait.py" --persona alice --events "$T/inst/no-such-stream.ndjson" > "$T/out/waiter-sup.txt" 2>&1); rc=$?
+[ "$rc" = 2 ] && grn "waiter, supervised producer down, no stream: exit 2" || red "waiter (supervised): rc=$rc $(cat "$T/out/waiter-sup.txt")"
+for sup in systemd launchd task; do
+  (env -u CLAUDE_PROJECT_DIR HOME="$T/inst" bash -c '. "$1"; kijito_supervised_down_step "$2" alice' _ "$T/inst/.claude/kijito-persona-lib.sh" "$sup") \
+    > "$T/out/lib-sup-$sup.txt" 2>&1
+done
+cat > "$T/sup.py" <<'PY'
+import re, sys
+# sup.py <label>=<file> ...: every mention of a supervisor's restart command must sit in text that makes it the
+# PERSON's call and names the unattended report, with no order in front of it. Prints ok/FAIL lines and a COUNT.
+MENTION = re.compile(r"systemctl --user (?:restart|enable --now) kijito-inbox-monitor@|launchctl kickstart -k |schtasks /Run ")
+ORDER = re.compile(r"(?:restart THAT\W*|\b(?:start it|start one|run|restart the producer|restarted|until restarted)\s*:\s*[`'\"(]?\s*)$", re.I)
+bad = 0
+for arg in sys.argv[1:]:
+    label, path = arg.split("=", 1)
+    text = open(path, encoding="utf-8").read()
+    n = 0
+    for m in MENTION.finditer(text):
+        n += 1
+        win = " ".join(text[max(0, m.start() - 700):m.end() + 700].split())
+        lead = " ".join(text[max(0, m.start() - 60):m.start()].split())
+        ok = ("person's call" in win and "inbox producer down" in win and "mark_read=false" in win
+              and not ORDER.search(lead))
+        bad += 0 if ok else 1
+        print(("ok    " if ok else "FAIL  ") + "[%s] the person's call, \"inbox producer down\" unattended: …%s" % (label, " ".join(text[max(0, m.start() - 90):m.end() + 40].split())))
+    print("COUNT %s %d" % (label, n))
+sys.exit(1 if bad else 0)
+PY
+python3 "$T/sup.py" "hook(supervised, stream, down)=$T/out/hook-sup-stream.txt" "hook(supervised, no stream)=$T/out/hook-sup-nostream.txt" \
+  "waiter(supervised, no stream)=$T/out/waiter-sup.txt" "kijito-start=$CL/skills/kijito-start/SKILL.md" \
+  "lib(systemd)=$T/out/lib-sup-systemd.txt" "lib(launchd)=$T/out/lib-sup-launchd.txt" "lib(task)=$T/out/lib-sup-task.txt" > "$T/out/g.txt"
+while IFS= read -r l; do case "$l" in COUNT*) ;; *) echo "  $l" ;; esac; done < "$T/out/g.txt"
+pass=$((pass + $(grep -c '^ok ' "$T/out/g.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/g.txt")))
+for src in "hook(supervised, stream, down)" "hook(supervised, no stream)" "waiter(supervised, no stream)" "kijito-start" "lib(systemd)" "lib(launchd)" "lib(task)"; do
+  n=$(grep -F "COUNT $src " "$T/out/g.txt" | awk '{print $NF}')
+  [ "${n:-0}" -ge 1 ] && grn "[$src] names the restart command ($n mention(s); the scan is not blind)" || red "[$src] names no restart command"
+done
+grep -q "producer: DOWN" "$T/out/hook-sup-stream.txt" && grep -q 'systemctl --user enable --now kijito-inbox-monitor@alice' "$T/out/hook-sup-stream.txt" \
+  && grn "hook, supervised: still DOWN, still the supervisor's own command" || red "hook, supervised: $(grep 'producer:' "$T/out/hook-sup-stream.txt")"
+grep -q 'do not re-arm this waiter' "$T/out/waiter-sup.txt" && ! grep -q 'Start it:' "$T/out/waiter-sup.txt" \
+  && grn "waiter, supervised: no \"Start it:\", and do not re-arm until it runs" || red "waiter, supervised: $(cat "$T/out/waiter-sup.txt")"
+# Neither command is allowed by the list, whatever its arguments: the person approves it, or runs it.
+ctl=$(printf 'x\t%s\nx\t%s\nx\t%s\n' "systemctl --user restart kijito-inbox-monitor@alice" "systemctl --user enable --now kijito-inbox-monitor@alice" \
+      "launchctl kickstart -k gui/501/com.kijito.inbox-monitor" | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')
+[ "$ctl" = 3 ] && grn "no rule in the list matches systemctl --user restart/enable or launchctl kickstart (they still prompt)" \
+  || red "a rule in the list matches a supervisor restart ($ctl of 3 refused)"
+# Controls: the 0.2.28 wordings fail the check.
+printf '%s\n' '**If a supervised producer is installed for your persona, restart THAT** (`systemctl --user restart kijito-inbox-monitor@<P>` on systemd).' > "$T/out/ctl-sup-skill.txt"
+printf '%s\n' 'inbox-monitor producer: DOWN — no events will arrive until restarted: systemctl --user enable --now kijito-inbox-monitor@alice' > "$T/out/ctl-sup-hook.txt"
+printf '%s\n' "kijito-inbox-wait: NO STREAM (x) - the inbox producer is not running for 'alice', so nothing could ever wake you. Start it: launchctl kickstart -k gui/\$(id -u)/com.kijito.inbox-monitor - then arm this waiter again." > "$T/out/ctl-sup-waiter.txt"
+for c in sup-skill sup-hook sup-waiter; do
+  python3 "$T/sup.py" "$c=$T/out/ctl-$c.txt" >/dev/null && red "control: the 0.2.28 wording ($c) passes the check" \
+    || grn "control: the 0.2.28 wording ($c) fails the check"
 done
 
 echo

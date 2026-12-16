@@ -92,7 +92,7 @@ if [ -f "$PROVIDER_ROOT/CLAUDE.md.snippet" ]; then
   echo "✓ doctrine snippet → $DEST/kijito-tools.CLAUDE.md.snippet"
 fi
 
-# 3) settings.json — merge statusLine / totalTokensReminder / env / SessionStart hook (idempotent)
+# 3) settings.json — merge statusLine / totalTokensReminder / env / SessionStart + PostToolUse hooks (idempotent)
 #
 # ⚠️ MODE IS PART OF THE CONTRACT, NOT A DETAIL. This file's `env` block is where a
 # KIJITO_API_TOKEN lives — a bearer token for the whole account's memory graph — so it must be
@@ -158,6 +158,11 @@ fi
 # person and to the agent) when no Kijito MCP server is configured, and prints nothing otherwise.
 HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" --arg kc "bash $DEST/kijito-connector-check.sh" \
   '{matcher:"startup|clear|compact", hooks:[{type:"command", command:$cmd}, {type:"command", command:$kc}]}')
+# One PostToolUse group: recycle-hint.sh, which tells an ARMED pane once per crossing that the status line measured
+# its context past the recycle target. Silent everywhere else; after a tool call it reads one small file at most
+# before it stops. The timeout keeps a host whose process table answers slowly from holding a tool call.
+PTU_HOOK=$(jq -n --arg cmd "bash $DEST/recycle-hint.sh" \
+  '{matcher:"*", hooks:[{type:"command", command:$cmd, timeout:10}]}')
 # --allow-loop: the loop's own rules, appended to permissions.allow after whatever is there already (order
 # kept, nothing removed, no duplicates, so a re-run adds nothing). Without the flag $loop is empty and
 # the permissions block is not touched at all.
@@ -184,7 +189,7 @@ case "$SL_OLD" in
 esac
 SL_KEEP=false
 [ -n "$SL_OLD" ] && [ "$SL_OURS" = 0 ] && [ "$STATUSLINE_FORCE" = 0 ] && SL_KEEP=true
-jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
+jq --arg home "$DEST" --argjson hook "$HOOK" --argjson ptu "$PTU_HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
   .statusLine = (if $keepsl then .statusLine
                  else {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0} end)
   | .totalTokensReminder = (.totalTokensReminder // "countdown")
@@ -194,6 +199,10 @@ jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" --argjs
       ((.hooks.SessionStart // [])
         | map(select([ (.hooks[]?.command // "") ] | any(test("session-catchup-hint|kijito-connector-check")) | not)))
       + [$hook] )
+  | .hooks.PostToolUse = (
+      ((.hooks.PostToolUse // [])
+        | map(select([ (.hooks[]?.command // "") ] | any(test("recycle-hint")) | not)))
+      + [$ptu] )
   | if ($loop | length) > 0 then
       .permissions = (.permissions // {})
       | .permissions.allow = ((.permissions.allow // []) as $a | $a + ($loop - $a))
@@ -227,7 +236,9 @@ if [ "$FRESH" = 1 ]; then
 else
   echo "✓ settings.json merged, mode 0600 (backup: $BAK)"
 fi
-echo "  (it sets the status line unless you have your own, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
+echo "  (it sets the status line unless you have your own, the SessionStart hooks, a PostToolUse hook that tells an"
+echo "  armed pane once when its measured context passes the recycle target, totalTokensReminder \"countdown\" if you"
+echo "  had none, and KIJITO_AUTOCATCHUP_DELAY)"
 _sl_show=$(printf '%s' "$SL_OLD" | head -c 120)
 if [ "$SL_KEEP" = true ]; then
   echo "→ Kept your own status line ($_sl_show)."
@@ -402,13 +413,29 @@ echo "Connect unattended panes with an API key, not the sign-in (https://kijito.
 # ⛔ AND THE LOOP'S OWN COMMANDS MUST NOT WAIT ON A PROMPT. After every /clear the pane runs the catch-up
 # skill, the inbox waiter, myctx, the memory pass and self-clear by itself; in Claude Code's default mode
 # each one stops on an approval nobody is there to give, and the heartbeat never answers a prompt.
+# ⛔ AUTO MODE IS NOT AN EQUAL WAY OUT. Its classifier falls back to prompting after 3 blocks in a row or 20 in
+# total (Claude Code's permission-modes docs, not configurable), so on its own it can still leave an unattended
+# pane waiting on a menu. This line used to offer it beside --allow-loop with no caveat (the fourth cold eval,
+# stall 5); it now says what the README says, and recommends what keeps a days-long pane from waiting at all.
 if [ "$ALLOW_LOOP" = 1 ]; then
   echo "The loop's own commands are allowed (--allow-loop, above), so an unattended pane does not stop on them."
 else
   echo "The loop also needs its own commands allowed, or the first permission prompt after a /clear stops"
   echo "the pane: run the installer again with --allow-loop (it adds exactly the rules the README lists under"
-  echo "\"Unattended panes\"), or run the pane in auto mode: ~/.claude/claude-armed.sh --permission-mode auto"
+  echo "\"Unattended panes\"). Auto mode (~/.claude/claude-armed.sh --permission-mode auto) is not enough on its"
+  echo "own: if its classifier blocks an action 3 times in a row or 20 times in total, auto mode pauses and"
+  echo "Claude Code resumes prompting."
 fi
+echo "For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or"
+echo "\"denyInsteadOfPrompting\": true under permissions in ~/.claude/settings.json (Claude Code 2.1.319 or"
+echo "later): anything not allowed is then refused instead of waited on."
+# ⛔ THE LOOP'S RULES ARE NOT THE WORK'S (the fourth cold eval, stall 1). With only --allow-loop, a default-mode
+# pane stops on the first edit or test run of its task after a /clear, and under dontAsk or
+# denyInsteadOfPrompting every one of them is refused. Say so here, where the person chooses the setup.
+echo "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits,"
+echo "its test and build commands), or --permission-mode acceptEdits (or auto mode) together with"
+echo "\"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused,"
+echo "so a pane with only the loop's rules refuses every edit its work needs."
 
 # ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
 # ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and

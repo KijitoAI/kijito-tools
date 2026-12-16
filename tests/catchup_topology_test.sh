@@ -274,6 +274,11 @@ check_hook() {
   if grep -qE "STALE|NOT running for 'ghost'" <<<"$out"; then
     grn "$label: stale stream → named as stale, not as a generic absence"
   else red "$label: stale stream → the verdict does not say the file is stale"; bad=1; fi
+  # No supervisor here (the shims answer none), so nothing will restart a producer for it: the hook arms nothing
+  # on a file nobody writes and says the inbox is not running (the fourth cold eval, stall 4).
+  if grep -q "the inbox is not running here" <<<"$out" && ! grep -q "Bash(command=" <<<"$out" && ! grep -q "Monitor(command=" <<<"$out"; then
+    grn "$label: stale stream, no supervisor → 'the inbox is not running here', no waiter or Monitor on the dead file"
+  else red "$label: stale stream, no supervisor → $(grep -E 'INBOX WAKE|Bash\(command=' <<<"$out" | head -2)"; bad=1; fi
 
   # ...and the CONTROL, without which the check above is satisfied by a script that never says UP:
   # same fixture, but the running producer's argv names THIS persona.

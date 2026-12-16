@@ -179,6 +179,17 @@ kijito_restart_hint() {
   esac
 }
 
+# kijito_supervised_down_step <launchd|systemd|task> <persona> -> what an agent does about a SUPERVISED producer
+# that is down: restarting it is the PERSON's call. ⛔ The self-clear loop's allow list leaves `systemctl --user …`
+# and `launchctl kickstart …` to prompt on purpose, so an unattended pane told to "restart THAT" stopped on a
+# permission menu nobody answers (the fourth cold eval, 2026-12-16; plan C left it). Attended: tell the person the
+# one command, or run it if they approve the prompt. Unattended: "inbox producer down" in the report, and do not
+# run it. Either way: peek at the mail at your own boundaries and carry on. Pinned by tests/loop_permissions_test.sh.
+kijito_supervised_down_step() {
+  local p=${2:-<persona>}
+  printf '%s' "Restarting it is the person's call: if someone is attending, tell them the one command ($(kijito_restart_hint "${1:-systemd}" "$p")), or run it if they approve the prompt; unattended, write \"inbox producer down\" in your report and do not run it (the loop's allow list leaves it to prompt on purpose). Either way, peek at your mail at your own boundaries with kijito_hive_inbox(persona=\"$p\", unread_only=true, mark_read=false), and carry on."
+}
+
 # kijito_producer_covers <persona> [stream-path] -> 0 a RUNNING producer covers this persona, 1 none does,
 # 2 COULD NOT MEASURE. Evidence comes only from a live process's own argv - any one of: the resolved stream
 # path verbatim (systemd's --events-file), `--persona <p>` as a whole argument (a per-persona unit), or
