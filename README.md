@@ -623,6 +623,15 @@ bash tests/catchup_persona_marker_test.sh    # the hook uses the marker's person
 bash tests/skills_prefix_test.sh             # the skills accept any Kijito tool prefix
 bash tests/recycle_target_test.sh            # one recycle target (about 60%) everywhere
 bash tests/readme_parity_test.sh             # the packaged README is the repo README
+bash tests/loop_permissions_test.sh          # every command the loop runs after a /clear is allowed by one list
+bash tests/pointer_designation_test.sh       # the skills designate the current-state note as the pointer
+bash tests/measure_schedule_test.sh          # the snippet says when to measure context
+bash tests/arm_session_pane_test.sh          # arm-session.sh --pane, and no silent action on the wrong pane
+bash tests/statusline_keep_test.sh           # your own status line is kept; myctx says when the window is assumed
+bash tests/install_git_home_test.sh          # a packaged install inside a git-repo HOME installs
+bash tests/pypi_launcher_cwd_test.sh         # pipx run --persona marks the folder it ran from
+bash tests/install_next_steps_test.sh        # the installer's Next: list has the loop's opt-in step
+bash tests/readme_accuracy_test.sh           # every variable the code reads is in the README, and the rest
 node --test providers/codex/wake-helper/kijito-wake-helper.test.mjs \
             providers/codex/wake-helper/integration.test.mjs  # codex wake helper
 node providers/codex/tools/refresh-manifest.mjs --check       # codex gated hashes are current
