@@ -1,16 +1,16 @@
 # providers/monitor is a byte-exact copy of this upstream release.
 # Written by scripts/import-monitor.sh; verified by tests/vendored_monitor_test.sh. Never hand-edit.
 repo=KijitoAI/kijito-inbox-monitor
-sha=cc9decf1f37cec35ec21ee8040815488f1d2c718
-tree=33629e6fa02c833786491599e9df5dafc2f217cf
+sha=f560c23464fd22dd0a15a5faf99e0db0690f8fca
+tree=a35dd9962d4ef3f0ff21ffaf623c27ece647ae7d
 file=100644 227263e902ad71115e044b052e5ca262639d5740 .github/workflows/authorship.yml
 file=100644 8d88ccb0fd09b9144505f985b4f882db278fac1f .github/workflows/publish-npm.yml
 file=100644 19ce3471a2cffa689be9d261049c1e74e3e7a25e .github/workflows/publish-pypi.yml
 file=100644 29091501bec8a082d8e1ff366c803b78916b1180 .gitignore
-file=100644 2fbe3c3bd90b6c666b68bbd6ca1626670bc32606 CHANGELOG.md
+file=100644 92635b35cf752d027410ceb0374f66aba52e1b00 CHANGELOG.md
 file=100644 14b7a6f9148450451dcdb4a0a141540c3554dcba LICENSE
 file=100644 f6b0e5634f3fd4156c1c000efb31578bfb068cf3 NOTICE
-file=100644 e35e9bedf1d3e3ecbd6a115af62363d618656aeb README.md
+file=100644 b1560641e66ce7de2be84754e69e3470ee42b744 README.md
 file=100644 8b53d05d29d87f0fa9c49d04543dc12164ea1b27 RELEASING.md
 file=100755 e103abfc51db9a3060802184741eb7594eae1cb6 arm-hive-monitor.sh
 file=100755 bbe3f07de13dab8a8a7a4798481156ae4a46ab8f bin/cli.js
