@@ -16,14 +16,22 @@ DEST="$HOME/.claude"
 # the marker. Validated BEFORE anything is installed, so a bad name or a conflicting marker leaves
 # nothing half-done. Other arguments are ignored here, as they always were.
 PERSONA_ARG=""; PERSONA_GIVEN=0
+# --allow-loop: merge the self-clear loop's own permission rules (loop-permissions.json, next to this
+# file) into permissions.allow. ⛔ OPT-IN ONLY: without the flag this installer writes no permission rule.
+ALLOW_LOOP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --persona)   [ $# -ge 2 ] || { echo "ERROR: --persona needs a name. Nothing was installed." >&2; exit 2; }
                  PERSONA_ARG="$2"; PERSONA_GIVEN=1; shift 2 ;;
     --persona=*) PERSONA_ARG="${1#*=}"; PERSONA_GIVEN=1; shift ;;
+    --allow-loop) ALLOW_LOOP=1; shift ;;
     *)           shift ;;
   esac
 done
+LOOP_RULES="$PROVIDER_ROOT/loop-permissions.json"
+if [ "$ALLOW_LOOP" = 1 ] && ! jq -e '.allow | type == "array" and length > 0' "$LOOP_RULES" >/dev/null 2>&1; then
+  echo "ERROR: --allow-loop: $LOOP_RULES is missing or unreadable (is jq installed?). Nothing was installed." >&2; exit 2
+fi
 MARKER="$PWD/.kijito_persona"
 if [ "$PERSONA_GIVEN" = 1 ]; then
   # The marker rule (kijito-persona-lib.sh): the payload is the first line with the ENDS trimmed.
@@ -146,7 +154,13 @@ fi
 # person and to the agent) when no Kijito MCP server is configured, and prints nothing otherwise.
 HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" --arg kc "bash $DEST/kijito-connector-check.sh" \
   '{matcher:"startup|clear|compact", hooks:[{type:"command", command:$cmd}, {type:"command", command:$kc}]}')
-jq --arg home "$DEST" --argjson hook "$HOOK" '
+# --allow-loop: the loop's own rules, appended to permissions.allow after whatever is there already (order
+# kept, nothing removed, no duplicates, so a re-run adds nothing). Without the flag $loop is empty and
+# the permissions block is not touched at all.
+LOOP_JSON='[]'
+[ "$ALLOW_LOOP" = 1 ] && LOOP_JSON="$(jq -c '.allow' "$LOOP_RULES")"
+LOOP_ADDED="$(jq -r --argjson loop "$LOOP_JSON" '$loop - ((.permissions.allow // []) | if type == "array" then . else [] end) | .[]' "$SET_REAL" 2>/dev/null || true)"
+jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" '
   .statusLine = {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0}
   | .totalTokensReminder = (.totalTokensReminder // "countdown")
   | .env = ((.env // {}) + {KIJITO_AUTOCATCHUP_DELAY: ((.env.KIJITO_AUTOCATCHUP_DELAY) // "4.0")})
@@ -155,6 +169,10 @@ jq --arg home "$DEST" --argjson hook "$HOOK" '
       ((.hooks.SessionStart // [])
         | map(select([ (.hooks[]?.command // "") ] | any(test("session-catchup-hint|kijito-connector-check")) | not)))
       + [$hook] )
+  | if ($loop | length) > 0 then
+      .permissions = (.permissions // {})
+      | .permissions.allow = ((.permissions.allow // []) as $a | $a + ($loop - $a))
+    else . end
 ' "$SET_REAL" > "$SET_REAL.tmp"
 jq -e . "$SET_REAL.tmp" >/dev/null
 # chmod the temp file BEFORE the rename, not settings.json after it: mv is atomic, so there is
@@ -185,6 +203,15 @@ else
   echo "✓ settings.json merged, mode 0600 (backup: $BAK)"
 fi
 echo "  (it sets the status line, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
+if [ "$ALLOW_LOOP" = 1 ]; then
+  if [ -n "$LOOP_ADDED" ]; then
+    echo "✓ --allow-loop: added the self-clear loop's own rules to permissions.allow (nothing else was changed):"
+    printf '%s\n' "$LOOP_ADDED" | sed 's/^/      /'
+    echo "  To take them out again, delete those lines from permissions.allow in $SET_REAL."
+  else
+    echo "✓ --allow-loop: the self-clear loop's rules were already in permissions.allow; nothing added."
+  fi
+fi
 
 # ── IS KIJITO CONNECTED? ─────────────────────────────────────────────────────────────────────────
 # Everything above installs the toolkit; none of it is memory. Memory needs a Kijito MCP server in Claude
@@ -317,6 +344,16 @@ echo "Its trigger (recycle at about 60% of the measured context window) lives th
 echo "armed pane never recycles. Memory, the inbox and the status line work without it. It changes how"
 echo "your agent behaves, so read it first; add it to ~/.claude/CLAUDE.md only if you want the loop."
 echo "Armed panes also need tmux: start tmux first, then launch with ~/.claude/claude-armed.sh."
+# ⛔ AND THE LOOP'S OWN COMMANDS MUST NOT WAIT ON A PROMPT. After every /clear the pane runs the catch-up
+# skill, the inbox waiter, myctx, the memory pass and self-clear by itself; in Claude Code's default mode
+# each one stops on an approval nobody is there to give, and the heartbeat never answers a prompt.
+if [ "$ALLOW_LOOP" = 1 ]; then
+  echo "The loop's own commands are allowed (--allow-loop, above), so an unattended pane does not stop on them."
+else
+  echo "The loop also needs its own commands allowed, or the first permission prompt after a /clear stops"
+  echo "the pane: run the installer again with --allow-loop (it adds exactly the rules the README lists under"
+  echo "\"Unattended panes\"), or run the pane in auto mode: ~/.claude/claude-armed.sh --permission-mode auto"
+fi
 
 # ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
 # ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and

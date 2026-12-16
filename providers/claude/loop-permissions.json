@@ -1,0 +1,22 @@
+{
+  "_comment": "The permission rules the self-clear loop itself needs after every /clear. install.sh --allow-loop merges exactly these into permissions.allow of ~/.claude/settings.json, and never writes any without that flag. README 'Unattended panes: permissions' shows the same list and the command each rule is for; tests/loop_permissions_test.sh keeps the three in step.",
+  "allow": [
+    "Bash(~/.claude/myctx.sh *)",
+    "Bash(~/.claude/kijito-qa-pass.sh *)",
+    "Bash(~/.claude/self-clear.sh *)",
+    "Bash(~/.claude/arm-session.sh *)",
+    "Bash(~/.claude/kijito-inbox-start.sh *)",
+    "Bash(~/.claude/inbox-selftest.sh *)",
+    "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
+    "Bash(pgrep -f *)",
+    "Bash(ls ~/.kijito-monitor/*)",
+    "Bash(ls ~/.cache/kijito-inbox-monitor/*)",
+    "Bash(ls ~/.local/state/kijito-inbox-monitor/*)",
+    "Edit(./.kijito_persona)",
+    "Skill(kijito-start)",
+    "Skill(kijito-qa-memory)",
+    "mcp__kijito__*",
+    "mcp__plugin_kijito_kijito__*",
+    "mcp__claude_ai_Kijito_ai__*"
+  ]
+}

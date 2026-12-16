@@ -227,8 +227,9 @@ the status line, the SessionStart hooks (catch-up and connector check), `totalTo
 "countdown"` (a live count of the tokens left, in the agent's context; only if you had no value of your
 own), and `KIJITO_AUTOCATCHUP_DELAY` in `env`. It backs up `settings.json` and merges with `jq`, so it
 leaves your existing settings alone and is safe to re-run, including on other machines. It writes no
-permission rules (see [Unattended panes](#unattended-panes-permissions)). Requires `jq`. The autonomy
-features require `tmux`.
+permission rules unless you pass `--allow-loop`, which adds the self-clear loop's own rules and nothing
+else (see [Unattended panes](#unattended-panes-permissions)). Requires `jq`. The autonomy features
+require `tmux`.
 
 ### The CLAUDE.md snippet
 
@@ -399,39 +400,85 @@ To stop all autonomous sending and clearing, create the file `~/.claude/.lifecyc
 
 ## Unattended panes: permissions
 
-The installer writes no permission rules. An armed pane runs these on its own, and in Claude Code's
-default mode each one waits for your approval unless a rule allows it:
+After every `/clear` an armed pane runs commands by itself: the catch-up skill, the inbox waiter, the
+context check, the memory pass and `self-clear.sh`. In Claude Code's default mode each one waits for an
+approval unless a rule allows it, and nobody is there to give it: the heartbeat never types into a menu,
+and an approval prompt is a menu (after a quiet window the lifecycle log shows `HEARTBEAT_SKIP … shows an
+interactive menu`). **So the loop needs one of these, or the first prompt after a `/clear` stops the pane:**
 
-- `~/.claude/myctx.sh`, `~/.claude/kijito-qa-pass.sh`, `~/.claude/self-clear.sh`,
-  `~/.claude/arm-session.sh on|off|done|resume|status`;
-- the inbox waiter, `python3 -I ~/.claude/kijito-inbox-wait.py --persona … --events …`;
-- the Kijito MCP tools (reads and writes).
+- **The allow list below**, in `~/.claude/settings.json`. It works in every permission mode. Add it
+  yourself, or run the installer again with `--allow-loop` (`npx kijito-tools --allow-loop`), which backs
+  up `settings.json` and appends exactly these rules to `permissions.allow`, keeping yours. Without that
+  flag the installer writes no permission rules.
+- **Auto mode**: `~/.claude/claude-armed.sh --permission-mode auto` (where your plan has it). A
+  classifier reviews each action instead of prompting; it can still refuse one.
 
-The heartbeat never types into a menu, and an approval prompt is a menu, so a pane waiting on one stays
-stuck until you answer it (after a quiet window the lifecycle log shows `HEARTBEAT_SKIP … shows an
-interactive menu`). To let a pane run, allow those commands in `permissions.allow` in
-`~/.claude/settings.json`, for example:
+`--permission-mode dontAsk`, or `"denyInsteadOfPrompting": true` under `permissions`, also keeps a pane
+from waiting on a prompt, but by refusing everything that is not allowed. With either of them the loop
+runs only if the allow list is there too; together they are a good setup for a pane that runs for days.
+Avoid `bypassPermissions` outside an isolated machine. `claude-armed.sh` passes its arguments to
+`claude`, so any `--permission-mode` works there. Read Claude Code's permission documentation before you
+widen anything.
 
 ```json
-"permissions": {
-  "allow": [
-    "Bash(~/.claude/myctx.sh)",
-    "Bash(~/.claude/kijito-qa-pass.sh)",
-    "Bash(~/.claude/self-clear.sh)",
-    "Bash(~/.claude/arm-session.sh *)",
-    "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
-    "mcp__kijito__*"
-  ]
+{
+  "permissions": {
+    "allow": [
+      "Bash(~/.claude/myctx.sh *)",
+      "Bash(~/.claude/kijito-qa-pass.sh *)",
+      "Bash(~/.claude/self-clear.sh *)",
+      "Bash(~/.claude/arm-session.sh *)",
+      "Bash(~/.claude/kijito-inbox-start.sh *)",
+      "Bash(~/.claude/inbox-selftest.sh *)",
+      "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
+      "Bash(pgrep -f *)",
+      "Bash(ls ~/.kijito-monitor/*)",
+      "Bash(ls ~/.cache/kijito-inbox-monitor/*)",
+      "Bash(ls ~/.local/state/kijito-inbox-monitor/*)",
+      "Edit(./.kijito_persona)",
+      "Skill(kijito-start)",
+      "Skill(kijito-qa-memory)",
+      "mcp__kijito__*",
+      "mcp__plugin_kijito_kijito__*",
+      "mcp__claude_ai_Kijito_ai__*"
+    ]
+  }
 }
 ```
 
-A Bash rule matches the command text as typed, so these cover the commands as the skills and the hook
-write them (`~/.claude/...`); a rule without `*` matches exactly one command. Name the MCP rule after
-your server: `mcp__kijito__*` for a server named `kijito`, `mcp__plugin_kijito_kijito__*` for the
-plugin. Setting `"denyInsteadOfPrompting": true` under `permissions` makes a call that would wait on a
-prompt fail instead, so the agent continues rather than waiting. Choose the permission mode you are
-comfortable with for an unattended pane (`claude-armed.sh` passes flags through to `claude`, for example
-`--permission-mode`), and read Claude Code's permission documentation before you widen anything.
+The MCP rules cover the three usual connections: a server named `kijito`, the Kijito plugin, and the
+claude.ai connector. If you gave your Kijito server another name, add `mcp__<that name>__*`.
+
+Every command the SessionStart hook, the skills, the CLAUDE.md snippet and the heartbeat's nudge can tell
+the agent to run, and the rule that allows it:
+
+| The agent runs | Told by | Rule |
+|---|---|---|
+| `~/.claude/myctx.sh` | snippet, hook, heartbeat nudge | `Bash(~/.claude/myctx.sh *)` |
+| `~/.claude/kijito-qa-pass.sh` | `kijito-qa-memory` | `Bash(~/.claude/kijito-qa-pass.sh *)` |
+| `~/.claude/self-clear.sh` | snippet, heartbeat nudge | `Bash(~/.claude/self-clear.sh *)` |
+| `~/.claude/arm-session.sh on` / `off` / `done` / `resume` / `status` | snippet, heartbeat nudge | `Bash(~/.claude/arm-session.sh *)` |
+| `~/.claude/kijito-inbox-start.sh --persona '<p>'` | hook, `kijito-start`, the waiter's exit 2 | `Bash(~/.claude/kijito-inbox-start.sh *)` |
+| `~/.claude/inbox-selftest.sh --persona <p>` | `kijito-inbox-start.sh` | `Bash(~/.claude/inbox-selftest.sh *)` |
+| `python3 -I ~/.claude/kijito-inbox-wait.py --persona '<p>' --events '<stream>'` (and `--help`) | hook, `kijito-start`, `kijito-inbox-start.sh` | `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)` |
+| `pgrep -f "^tail -n 0 -F .*<stream>"` | hook, `kijito-start` | `Bash(pgrep -f *)` |
+| `ls ~/.kijito-monitor/<p>.jsonl` (and the two other stream locations) | `kijito-start` | `Bash(ls ~/.kijito-monitor/*)`, `Bash(ls ~/.cache/kijito-inbox-monitor/*)`, `Bash(ls ~/.local/state/kijito-inbox-monitor/*)` |
+| writing `./.kijito_persona` | hook (no marker yet) | `Edit(./.kijito_persona)` |
+| the `kijito-start` skill | the post-`/clear` prompt, snippet | `Skill(kijito-start)` |
+| the `kijito-qa-memory` skill | snippet, heartbeat nudge | `Skill(kijito-qa-memory)` |
+| Kijito tools (`kijito_startup`, `kijito_persona`, `kijito_hive_inbox`, `kijito_presence`, …) | both skills, hook | `mcp__kijito__*` (or the plugin's or connector's name) |
+
+Needs no rule: starting the cold-boot subagent (the Agent tool), and read-only commands inside the
+working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still ask (or are refused under
+`dontAsk`): `ps -eo pid,etime,command | grep …` and `kill <pid>` for stacked inbox consumers, restarting
+the inbox producer (`systemctl --user …`, `launchctl kickstart …`), and writing the project `CLAUDE.md`
+(optional: the current-state note is designated on the server; add `Edit(./CLAUDE.md)` if you want the
+agent to record its ID there too). The rules for the work itself are yours to add.
+
+A Bash rule matches the command text as typed, so these match the commands as the hook and the skills
+write them (`~/.claude/...`); if your agent runs a script by its full path, add the same rule with that
+path. A trailing ` *` also matches the bare command, and a command joined with `&&` needs every part
+allowed.
 
 ## Settings you can change
 

@@ -1,0 +1,312 @@
+#!/usr/bin/env bash
+# Can an unattended pane run the self-clear loop without stopping on a permission prompt?
+#
+# WHY THIS EXISTS. After every /clear an armed pane runs commands by itself: the catch-up skill, the inbox
+# waiter, myctx, the memory pass, self-clear. In Claude Code's default mode each one waits for an approval
+# that nobody is there to give, and the heartbeat never answers a prompt. The README's allow list covered
+# only some of them, and two scripts printed commands with an ABSOLUTE path
+# ('/Users/<you>/.claude/kijito-inbox-start.sh', python3 -I /Users/<you>/.claude/kijito-inbox-wait.py), which a
+# `Bash(~/.claude/… *)` rule does not match because a Bash rule matches the command text as typed. So a pane
+# that followed the README literally worked for one /clear and stalled on the next.
+#
+# What must hold:
+#   A. the installed SessionStart hook and kijito-inbox-start.sh print the installed scripts as ~/.claude/…;
+#   B. ONE list: README's JSON block == providers/claude/loop-permissions.json, and every row of the README's
+#      command -> rule table is matched by its rule under Claude Code's matching rules;
+#   C. every command the hook, the skills, the CLAUDE.md snippet, kijito-inbox-start.sh and the heartbeat's
+#      nudges tell the agent to run is matched by that list, or is named in the README as left out on purpose;
+#   D. the installer writes no permission rule without --allow-loop, and with it appends exactly the list
+#      (keeping the user's rules and their order, no duplicates on a re-run).
+#
+#   bash tests/loop_permissions_test.sh
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SD="$REPO/providers/claude/scripts"
+RULES="$REPO/providers/claude/loop-permissions.json"
+pass=0; fail=0
+red() { printf "  FAIL  %s\n" "$1"; fail=$((fail+1)); }
+grn() { printf "  ok    %s\n" "$1"; pass=$((pass+1)); }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed"; exit 0; }
+
+T="$(mktemp -d)"
+cleanup() { pkill -f "$T/bin/kijito-inbox-monitor" 2>/dev/null; rm -rf "$T"; }
+trap cleanup EXIT INT TERM
+mkdir -p "$T/bin" "$T/shims" "$T/inst/.claude" "$T/proj" "$T/out"
+# The INSTALLED layout: the scripts sit in $HOME/.claude, which is what makes ~/.claude/… the right spelling.
+cp "$SD/"* "$T/inst/.claude/"
+printf 'alice\n' > "$T/proj/.kijito_persona"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/shims/pgrep"; chmod +x "$T/shims/pgrep"   # nothing running
+
+hook() {  # $1 = HOME, rest = extra env; the installed hook's stdout for a session in $T/proj
+  local h="$1"; shift
+  printf '{"source":"clear","cwd":"%s"}' "$T/proj" \
+    | (cd "$T/proj" && env -u TMUX -u TMUX_PANE -u KIJITO_AUTOCATCHUP -u KIJITOMON_BIN -u CLAUDE_CODE_SESSION_ID \
+        PATH="$T/shims:/usr/bin:/bin:${PATH}" HOME="$h" CLAUDE_PROJECT_DIR="$T/proj" "$@" \
+        bash "$h/.claude/session-catchup-hint.sh" 2>/dev/null)
+}
+
+echo "A. the installed scripts print themselves as ~/.claude/…"
+out=$(hook "$T/inst"); printf '%s\n' "$out" > "$T/out/hook-nostream.txt"
+if grep -qF "~/.claude/kijito-inbox-start.sh --persona 'alice'" <<<"$out"; then
+  grn "hook, no stream yet: the start command is ~/.claude/kijito-inbox-start.sh --persona 'alice'"
+else red "hook, no stream yet: $(grep -n 'kijito-inbox-start' <<<"$out")"; fi
+grep -qF "$T/inst/.claude/" <<<"$out" && red "hook, no stream yet: an absolute ~/.claude path is printed: $(grep -nF "$T/inst/.claude/" <<<"$out" | head -2)" \
+  || grn "hook, no stream yet: no absolute /…/.claude/ path anywhere in the text"
+
+# A stream that resolves: a producer that answers --safe-persona, and the stream file it names.
+cat > "$T/bin/kijito-inbox-monitor" <<'SHIM'
+#!/usr/bin/env bash
+[ "${1:-}" = --safe-persona ] && { printf '%s' "$2"; exit 0; }
+ev=""; p=""
+while [ $# -gt 0 ]; do case "$1" in --events-file) ev=$2; shift 2 ;; --persona) p=$2; shift 2 ;; *) shift ;; esac; done
+printf '{"event": "armed", "persona": "%s", "cursor": 1}\n' "$p" >> "$ev"
+sleep 300 & wait
+SHIM
+chmod +x "$T/bin/kijito-inbox-monitor"
+mkdir -p "$T/inst/.local/state/kijito-inbox-monitor"
+printf '{"event": "armed", "persona": "alice"}\n' > "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
+out=$(hook "$T/inst" KIJITOMON_BIN="$T/bin/kijito-inbox-monitor"); printf '%s\n' "$out" > "$T/out/hook-stream.txt"
+grep -qF 'Bash(command="python3 -I ~/.claude/kijito-inbox-wait.py --persona' <<<"$out" \
+  && grn "hook, stream known: the waiter is python3 -I ~/.claude/kijito-inbox-wait.py" \
+  || red "hook, stream known: $(grep -n 'kijito-inbox-wait' <<<"$out")"
+
+# kijito-inbox-start.sh, installed, to its exit-3 text (stream proven, consumer left). The self-test is
+# shimmed AT the installed path, so the line it prints is the installed one (no network).
+cat > "$T/inst/.claude/inbox-selftest.sh" <<'SHIM'
+#!/usr/bin/env bash
+echo "  ok    stream: the message reached x after ~1s"; echo "  FAIL  consumer: nothing reads x"; exit 1
+SHIM
+chmod +x "$T/inst/.claude/inbox-selftest.sh"
+mkdir -p "$T/inst/.config/kijito-inbox-monitor"; printf 'kjt_x' > "$T/inst/.config/kijito-inbox-monitor/token"
+chmod 600 "$T/inst/.config/kijito-inbox-monitor/token"
+rm -f "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
+out=$(cd "$T/proj" && env -u KIJITOMON_TOKEN_FILE -u CLAUDE_PROJECT_DIR -u KIJITO_BASE -u KIJITO_SELFTEST HOME="$T/inst" \
+      PATH="$T/bin:/usr/bin:/bin" bash "$T/inst/.claude/kijito-inbox-start.sh" --persona alice 2>&1); rc=$?
+printf '%s\n' "$out" > "$T/out/inbox-start.txt"
+pkill -f "$T/bin/kijito-inbox-monitor" 2>/dev/null
+if [ "$rc" = 3 ] && grep -qF 'python3 -I ~/.claude/kijito-inbox-wait.py --persona alice --events' <<<"$out" \
+   && grep -qF '~/.claude/inbox-selftest.sh --persona alice' <<<"$out"; then
+  grn "kijito-inbox-start.sh (installed, exit 3): the waiter and the self-test are printed as ~/.claude/…"
+else red "kijito-inbox-start.sh: rc=$rc $(grep -n -E 'kijito-inbox-wait|inbox-selftest' <<<"$out")"; fi
+
+echo "B. one list, in the installer's file and in the README"
+python3 - "$REPO/README.md" "$RULES" <<'PY' > "$T/out/b.txt"; rc=$?
+import json, re, sys
+readme, rules = open(sys.argv[1]).read(), json.load(open(sys.argv[2]))["allow"]
+sec = readme.split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0]
+blocks = re.findall(r"```json\n(.*?)```", sec, re.S)
+ok = True
+got = None
+for b in blocks:
+    try:
+        d = json.loads(b)
+    except ValueError:
+        continue
+    if "permissions" in d:
+        got = d["permissions"].get("allow")
+if got == rules:
+    print("ok    the README's allow list is exactly loop-permissions.json (%d rules)" % len(rules))
+else:
+    ok = False; print("FAIL  README allow list %r != loop-permissions.json %r" % (got, rules))
+print("RULES " + json.dumps(rules))
+rows = [l for l in sec.splitlines() if l.startswith("| ") and not l.startswith("| The agent runs") and not l.startswith("|---")]
+if len(rows) < 10:
+    ok = False; print("FAIL  the command -> rule table has %d rows" % len(rows))
+for l in rows:
+    cells = [c.strip() for c in l.strip().strip("|").split("|")]
+    if len(cells) != 3:
+        ok = False; print("FAIL  table row is not 3 cells: " + l); continue
+    cmds = re.findall(r"`([^`]+)`", cells[0]); rr = re.findall(r"`([^`]+)`", cells[2])
+    for r in rr:
+        if r not in rules:
+            ok = False; print("FAIL  the table names a rule that is not in the list: " + r)
+    print("ROW " + json.dumps({"cmds": cmds, "rules": rr, "what": cells[0]}))
+sys.exit(0 if ok else 1)
+PY
+grep -E '^(ok|FAIL) ' "$T/out/b.txt" | while IFS= read -r l; do echo "  $l"; done
+pass=$((pass + $(grep -c '^ok ' "$T/out/b.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/b.txt")))
+
+# The matcher: Claude Code's documented Bash rule matching (a rule without * is one exact command; * stands
+# for any text; a trailing " *" that is the only wildcard also matches the bare command; a compound command
+# needs every part allowed). Placeholders like <p> are filled in before matching.
+cat > "$T/match.py" <<'PY'
+import json, re, sys
+rules = json.loads(sys.argv[1])
+def bash_match(rule, cmd):
+    m = re.fullmatch(r"Bash\((.*)\)", rule)
+    if not m:
+        return False
+    spec = m.group(1)
+    if "*" not in spec:
+        return cmd == spec
+    if spec.endswith(" *") and spec.count("*") == 1 and cmd == spec[:-2]:
+        return True
+    rx = "".join(".*" if ch == "*" else re.escape(ch) for ch in spec)
+    return re.fullmatch(rx, cmd, re.S) is not None
+def parts(cmd):
+    out, cur, q, i = [], "", None, 0
+    while i < len(cmd):
+        c = cmd[i]
+        if q:
+            cur += c
+            if c == q: q = None
+        elif c in "'\"":
+            q = c; cur += c
+        elif cmd[i:i+2] in ("&&", "||"):
+            out.append(cur); cur = ""; i += 1
+        elif c in ";|\n":
+            out.append(cur); cur = ""
+        else:
+            cur += c
+        i += 1
+    out.append(cur)
+    return [p.strip() for p in out if p.strip()]
+def fill(cmd):
+    cmd = re.sub(r"<[a-zA-Z ][^<>]*>", "x", cmd)
+    cmd = cmd.replace("…", "x").replace("$STREAM", "/s").replace('"$STREAM"', "/s")
+    return re.sub(r"\s+#.*$", "", cmd).strip()
+def allowed(cmd):
+    cmd = fill(cmd)
+    for p in parts(cmd):
+        p = re.sub(r"\s+2?>\s*/dev/null$", "", p)
+        if not any(bash_match(r, p) for r in rules):
+            return False
+    return True
+if __name__ == "__main__":
+    bad = 0
+    for line in sys.stdin:
+        line = line.rstrip("\n")
+        if not line: continue
+        src, cmd = line.split("\t", 1)
+        print(("ok  " if allowed(cmd) else "NO  ") + src + "\t" + cmd)
+PY
+RULES_JSON=$(jq -c '.allow' "$RULES")
+# Every row of the README table: each command is matched by a rule the row names.
+cat > "$T/rows.py" <<'PY'
+import json, sys, importlib.util
+spec = importlib.util.spec_from_file_location("m", sys.argv[2]); m = importlib.util.module_from_spec(spec)
+sys.argv = [sys.argv[0], sys.argv[1]]; spec.loader.exec_module(m)
+for line in sys.stdin:
+    row = json.loads(line)
+    bash = [r for r in row["rules"] if r.startswith("Bash(")]
+    for c in row["cmds"]:
+        if not c.startswith(("~/", "python3", "pgrep", "ls ")):
+            continue
+        hit = any(m.bash_match(r, m.fill(c)) for r in bash)
+        print(("ok    " if hit else "FAIL  ") + "table row: %s  <-  %s" % (c, " / ".join(bash)))
+PY
+grep '^ROW ' "$T/out/b.txt" | sed 's/^ROW //' | python3 "$T/rows.py" "$RULES_JSON" "$T/match.py" > "$T/out/rows.txt"
+while IFS= read -r l; do echo "  $l"; done < "$T/out/rows.txt"
+pass=$((pass + $(grep -c '^ok ' "$T/out/rows.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/rows.txt")))
+
+echo "C. every command the loop is told to run is allowed, or named as left out on purpose"
+# Collect "source<TAB>command" lines from everything that tells the agent what to run.
+python3 - "$REPO" "$T/out" <<'PY' > "$T/out/cmds.tsv"
+import re, sys, os
+repo, out = sys.argv[1], sys.argv[2]
+cl = os.path.join(repo, "providers", "claude")
+def rd(p): return open(p, encoding="utf-8").read()
+src = {
+    "snippet": rd(os.path.join(cl, "CLAUDE.md.snippet")),
+    "kijito-start": rd(os.path.join(cl, "skills", "kijito-start", "SKILL.md")),
+    "kijito-qa-memory": rd(os.path.join(cl, "skills", "kijito-qa-memory", "SKILL.md")),
+    "hook(no stream)": rd(os.path.join(out, "hook-nostream.txt")),
+    "hook(stream)": rd(os.path.join(out, "hook-stream.txt")),
+    "kijito-inbox-start": rd(os.path.join(out, "inbox-start.txt")),
+}
+# The heartbeat's nudge texts (the prompt="…" assignments in the watchdog).
+hb = rd(os.path.join(cl, "scripts", "heartbeat-watchdog.sh"))
+src["heartbeat nudge"] = "\n".join(re.findall(r'prompt="([^"]*)"', hb))
+# A person runs these, never the agent: the launcher, the kill switch, files named as places, not commands.
+HUMAN = ("claude-armed.sh", ".lifecycle/STOP", "CLAUDE.md", "settings.json", "skills/", ".kijito_api_token",
+         "kijito-tools.CLAUDE.md.snippet", "heartbeat-watchdog.sh")
+CMD_START = re.compile(r"^(~/\.claude/|python3 |pgrep |ls |ps |kill |systemctl |launchctl |git |touch |rm )")
+seen = set()
+def emit(s, c):
+    c = c.strip().rstrip(".,;:")
+    if not c or (s, c) in seen: return
+    if any(h in c for h in HUMAN) and not c.startswith(("python3", "pgrep")): return
+    seen.add((s, c)); print(s + "\t" + c)
+for s, text in src.items():
+    # 1. Bash(command="…") calls the hook prints.
+    for c in re.findall(r'Bash\(command="([^"]*)"', text): emit(s, c)
+    # 2. fenced shell blocks, one command per non-comment line.
+    for blk in re.findall(r"```(?:bash|sh)\n(.*?)```", text, re.S):
+        for line in blk.splitlines():
+            line = re.sub(r"\s+#.*$", "", line).strip()
+            if line and not line.startswith("#") and CMD_START.match(line): emit(s, line)
+    # 3. inline code spans that are commands.
+    for c in re.findall(r"`([^`\n]+)`", text):
+        if CMD_START.match(c): emit(s, c)
+    # 4. bare ~/.claude/<script> mentions in running text (the hook and the nudges write them unquoted).
+    for m in re.finditer(r"(?:python3 (?:-I )?)?~/\.claude/[A-Za-z0-9._-]+\.(?:sh|py)(?: (?:--?[a-z][a-z-]*|on|off|done|resume|status)(?: '[^']*'| [A-Za-z0-9_./-]+)?)*", text):
+        emit(s, m.group(0))
+PY
+python3 "$T/match.py" "$RULES_JSON" < "$T/out/cmds.tsv" > "$T/out/verdicts.txt"
+# Left out on purpose: each such command word must be named in the README's "Left out on purpose" sentence.
+LEFT_OUT=$(python3 - "$REPO/README.md" <<'PY'
+import sys
+s = open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0]
+print(s.split("Left out on purpose", 1)[1].split("\n\n", 1)[0] if "Left out on purpose" in s else "")
+PY
+)
+n_ok=0
+while IFS=$'\t' read -r verdict cmd; do
+  src="${verdict#* }"; src="${src#"${src%%[![:space:]]*}"}"
+  case "$verdict" in
+    ok*) n_ok=$((n_ok+1)) ;;
+    *)
+      word="${cmd%% *}"
+      case "$word" in
+        ps|kill|systemctl|launchctl)
+          if grep -qF "\`$word " <<<"$LEFT_OUT"; then grn "left out on purpose and named in the README: [$src] $cmd"
+          else red "[$src] '$cmd' is neither allowed nor named in the README as left out"; fi ;;
+        git)
+          grn "read-only git, allowed by Claude Code without a rule inside the working directory: [$src] $cmd" ;;
+        *) red "NOT ALLOWED by the list: [$src] $cmd" ;;
+      esac ;;
+  esac
+done < "$T/out/verdicts.txt"
+[ "$n_ok" -ge 12 ] && grn "$n_ok commands the loop is told to run are matched by the list" || red "only $n_ok commands matched: $(cat "$T/out/verdicts.txt")"
+for must in '~/.claude/myctx.sh' '~/.claude/self-clear.sh' '~/.claude/kijito-qa-pass.sh' '~/.claude/arm-session.sh done' \
+            'python3 -I ~/.claude/kijito-inbox-wait.py' '~/.claude/kijito-inbox-start.sh' 'pgrep -f'; do
+  grep -qF -- "$must" "$T/out/cmds.tsv" && grn "the scan found '$must' (the scan is not blind)" || red "the scan did not find '$must'"
+done
+# A control: the matcher rejects what it must reject.
+ctl=$(printf 'x\t%s\nx\t%s\nx\t%s\n' "/Users/me/.claude/kijito-inbox-start.sh --persona a" "python3 ~/.claude/kijito-inbox-wait.py --help" \
+      "~/.claude/myctx.sh && rm -rf x" | python3 "$T/match.py" "$RULES_JSON" | grep -c '^NO ')
+[ "$ctl" = 3 ] && grn "control: an absolute path, python3 without -I, and an && rm are all refused by the matcher" \
+  || red "control: the matcher accepted something it must refuse ($ctl of 3 refused)"
+
+echo "D. the installer writes permission rules only with --allow-loop"
+H="$T/h"; mkdir -p "$H"
+inst() { (cd "$T/proj" && env -u TMUX -u TMUX_PANE HOME="$H" PATH="/usr/bin:/bin:${PATH}" bash "$REPO/providers/claude/install.sh" "$@" 2>&1); }
+inst >/dev/null; rc=$?
+[ "$rc" = 0 ] && jq -e 'has("permissions") | not' "$H/.claude/settings.json" >/dev/null \
+  && grn "a plain install writes no permissions block" || red "plain install: rc=$rc $(jq -c '.permissions' "$H/.claude/settings.json")"
+jq '.permissions = {allow: ["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"], deny: ["Bash(rm *)"]}' "$H/.claude/settings.json" > "$H/s" \
+  && mv "$H/s" "$H/.claude/settings.json"
+inst >/dev/null
+jq -e '.permissions.allow == ["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"] and .permissions.deny == ["Bash(rm *)"]' "$H/.claude/settings.json" >/dev/null \
+  && grn "a plain re-install leaves the user's own rules exactly as they were" || red "plain re-install changed permissions: $(jq -c .permissions "$H/.claude/settings.json")"
+out=$(inst --allow-loop); rc=$?
+want=$(jq -c '["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"] + (.allow - ["Bash(~/.claude/myctx.sh *)"])' "$RULES")
+got=$(jq -c '.permissions.allow' "$H/.claude/settings.json")
+[ "$rc" = 0 ] && [ "$got" = "$want" ] && grn "--allow-loop appends exactly the list after the user's rules (order kept, nothing doubled)" \
+  || red "--allow-loop: rc=$rc got=$got want=$want"
+jq -e '.permissions.deny == ["Bash(rm *)"]' "$H/.claude/settings.json" >/dev/null && grn "--allow-loop leaves deny rules alone" || red "deny rules changed"
+grep -q 'added the self-clear loop' <<<"$out" && grep -qF 'Bash(pgrep -f *)' <<<"$out" && ! grep -qF '      Bash(~/.claude/myctx.sh *)' <<<"$out" \
+  && grn "it prints the rules it added (and not one that was already there)" || red "--allow-loop output: $out"
+out=$(inst --allow-loop)
+[ "$(jq -c '.permissions.allow' "$H/.claude/settings.json")" = "$want" ] && grep -q 'already in permissions.allow' <<<"$out" \
+  && grn "a second --allow-loop adds nothing and says so" || red "second --allow-loop: $(jq -c .permissions.allow "$H/.claude/settings.json") $out"
+[ "$(stat -f '%Lp' "$H/.claude/settings.json" 2>/dev/null || stat -c '%a' "$H/.claude/settings.json")" = 600 ] \
+  && grn "settings.json stays mode 0600" || red "settings.json mode changed"
+out=$(inst)
+grep -q -- '--allow-loop' <<<"$out" && grep -q 'permission-mode auto' <<<"$out" \
+  && grn "a plain install says the loop needs its commands allowed, and the two ways" || red "plain install output does not name --allow-loop: $out"
+
+echo
+echo "passed: $pass   failed: $fail"
+[ "$fail" -eq 0 ]
