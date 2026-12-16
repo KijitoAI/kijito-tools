@@ -14,7 +14,8 @@ opt-in per pane, and the skills are convenience wrappers, not requirements.
 
 To go from nothing to a session that remembers: install the toolkit, connect Kijito, then ask your
 agent to "set up Kijito", and in a later session ask it what you told it to remember. The steps are
-under [Install](#install).
+under [Install](#install). For a session that clears its own context and keeps working, the step-by-step
+guide is https://kijito.ai/docs/self-clearing.
 
 ## Components
 
@@ -26,7 +27,7 @@ under [Install](#install).
 | Armed-pane autonomy (`claude-armed.sh`, `arm-session.sh`, `session-autosend.sh`) | An armed tmux pane sends itself a first prompt and continues preloaded work. Arming is per pane, so one pane can run unattended while you drive another. | Optional |
 | Self-clear loop (`self-clear.sh`, `lifecycle-lib.sh`, `kijito-qa-pass.sh`) | At about 60% of the measured context window, the session curates memory, confirms a fresh session can resume, runs `/clear`, then catches up again and continues. Gated so it will not clear with unsaved work. Needs the CLAUDE.md snippet (see [The CLAUDE.md snippet](#the-claudemd-snippet)). | Optional (see note) |
 | Inbox waiter (`kijito-inbox-wait.py`) | The session's inbox consumer: run with Bash `run_in_background`, it waits (with no time limit) for the next event on the persona's stream, wakes the session by exiting, and is re-armed after each wake. Holds back network blips. | Yes (inbox) |
-| `kijito-start` skill | The active, thorough version of session catch-up: load memory, read the current-state pointer and recent lessons, arm the inbox, and resume active work — or, for a new persona, set up identity and the pointer. | Yes |
+| `kijito-start` skill | The active, thorough version of session catch-up: load memory, read the current-state pointer and recent lessons, arm the inbox, and resume active work — or, for a new persona, set up identity and create the pointer. Either way it makes sure the pointer is designated (`kijito_persona` set_pointer), so `kijito_startup` shows it in full under `## Your current state (pointer [<id>])`. | Yes |
 | `kijito-qa-memory` skill | Memory curation that requires writing the new memories (not only fixing existing ones), then uses a fresh subagent to confirm a cold start can reconstruct the work. | Yes |
 | `kijito-recall` skill | How to recall well when a question needs several facts: split it into sub-queries, keep the context budget fixed, and say so when memory does not hold the answer. | Yes |
 
@@ -47,7 +48,14 @@ stopping point) and red from 70% (past it). The window is the one Claude Code pa
 `~/.claude/.lifecycle/ctx-window.<session id>`, because that is where `myctx.sh` reads it: the
 transcript `myctx.sh` reads holds token counts but not the window size. Without that record (no
 kijito-tools status line, or a headless `claude -p`), `myctx.sh` uses `CTX_WINDOW` if you set it, and
-otherwise assumes 1,000,000 tokens and says so on stderr.
+otherwise assumes 1,000,000 tokens. It does not pass that off as a measurement: its output line then
+ends `[window ASSUMED, not measured: on a 200k window this is N%]`, and stderr says why nothing recorded
+the window (no status line, someone else's status line, or ours before it has drawn).
+
+The installer sets this status line unless you already have one of your own. It keeps yours, says so,
+and tells you how to switch: run it again with `--statusline` (settings.json is backed up first). If
+you keep yours, set `CTX_WINDOW` (for example `"CTX_WINDOW": "200000"` in the `env` block of
+`~/.claude/settings.json`), or `myctx.sh` cannot know your window.
 
 The three skills are conveniences, not the only way in: an agent can run the same catch-up, curation
 and recall by hand from a few prompts. They are packaged as skills because that makes them simple to
@@ -83,10 +91,14 @@ Verified organizations); in Claude Code, this repo's session catch-up hook does 
 
 ### Before you start
 
-- `bash` and `jq`: the installer needs both.
+- Node.js 18 or later, for `npx kijito-tools` (or Python 3.9+ for `pipx run`/`uvx`, or a git clone).
+- `bash` and `jq`: the installer needs both. `jq`: `brew install jq` (macOS), `sudo apt install jq`
+  (Debian, Ubuntu, WSL), `sudo dnf install jq` (Fedora).
 - `python3`: the inbox waiter (`kijito-inbox-wait.py`) runs on it.
-- `tmux`, only for armed panes and the self-clear loop. Start tmux first and launch the armed session
-  inside it: `claude-armed.sh` refuses to start outside a tmux pane.
+- `tmux`, only for armed panes and the self-clear loop: `brew install tmux` (macOS),
+  `sudo apt install tmux` (Debian, Ubuntu, WSL), `sudo dnf install tmux` (Fedora). Start tmux first
+  (`tmux new -s work`) and launch the armed session inside it: `claude-armed.sh` refuses to start
+  outside a tmux pane.
 - A Kijito account, for memory: sign up at https://kijito.ai/signup. API keys (for panes that run
   unattended) are on your account page, https://kijito.ai/account, under API keys.
 
@@ -164,11 +176,13 @@ A plain `./install.sh` on `main` first fetches `origin/main` (bounded by a short
 if the fetch fails (offline) it installs anyway with a one-line warning.
 
 A packaged install (`npx kijito-tools`, `pipx run kijito-tools`) is not a git checkout, so the
-bytes ARE the release and no flag is needed.
+bytes ARE the release and no flag is needed. That holds when the package lands inside a git repository
+of yours too (a HOME kept in git for dotfiles): the branch check applies only when kijito-tools itself is
+the top of the work tree, so it never judges your dotfiles repository's branch.
 
 | provider | what it installs | where | needs |
 |---|---|---|---|
-| `claude` | bash lifecycle scripts + the two skills, and merges `settings.json` | `~/.claude` | `bash`, `jq` (`tmux` for autonomy) |
+| `claude` | bash lifecycle scripts + the three skills, and merges `settings.json` | `~/.claude` | `bash`, `jq`, `python3` (`tmux` for autonomy) |
 | `codex` | Skills (kijito-start, kijito-qa-memory) + gated native same-session wake helper. `--skills-only` deploys the skills; the native wake helper runs from a persistent package copy (`npm install --prefix ~/.local/share/kijito-tools kijito-tools`, helper at `$HOME/.local/share/kijito-tools/node_modules/kijito-tools/providers/codex/wake-helper/kijito-wake-helper.mjs`) or a source checkout. | `~/.codex/skills` | Node 20+, a Codex binary |
 
 The wake protocol both providers rely on — event-line validation, the injection-fenced wake text,
@@ -223,12 +237,14 @@ The helper's exit codes and output lines are documented in the monitor README.
 
 The Claude installer copies the scripts to `~/.claude/`, deploys the three skills to `~/.claude/skills/`,
 drops the CLAUDE.md doctrine snippet alongside them, and merges the keys it needs into `settings.json`:
-the status line, the SessionStart hooks (catch-up and connector check), `totalTokensReminder:
-"countdown"` (a live count of the tokens left, in the agent's context; only if you had no value of your
-own), and `KIJITO_AUTOCATCHUP_DELAY` in `env`. It backs up `settings.json` and merges with `jq`, so it
+the status line (unless you have your own, which it keeps; `--statusline` replaces it), the
+SessionStart hooks (catch-up and connector check), `totalTokensReminder: "countdown"` (a live count of
+the tokens left, in the agent's context; only if you had no value of your own), and
+`KIJITO_AUTOCATCHUP_DELAY` in `env`. It backs up `settings.json` and merges with `jq`, so it
 leaves your existing settings alone and is safe to re-run, including on other machines. It writes no
-permission rules (see [Unattended panes](#unattended-panes-permissions)). Requires `jq`. The autonomy
-features require `tmux`.
+permission rules unless you pass `--allow-loop`, which adds the self-clear loop's own rules and nothing
+else (see [Unattended panes](#unattended-panes-permissions)). Requires `jq`. The autonomy features
+require `tmux`.
 
 ### The CLAUDE.md snippet
 
@@ -259,7 +275,16 @@ running for your persona (the install says so), run:
 ```
 
 It checks, in order, that there is a persona, that `kijito-inbox-monitor` is installed, and that an
-API key exists — and when one is missing it prints the exact fix and exits `2`. (Signed in through
+API key exists — and when one is missing it prints the exact fix and exits `2`. It talks to
+`https://api.kijito.ai`, or to your own server when you name its base in
+`~/.config/kijito-inbox-monitor/api_base` (one line, a file of yours at mode `0600`); `--api-base` and
+`$KIJITO_BASE` may only repeat that base, and any other base is refused. The key comes from
+`--token-file` (or `$KIJITOMON_TOKEN_FILE`), else the first of `~/.claude/.kijito_api_token.<name>`,
+`~/.claude/.kijito_api_token` and `~/.config/kijito-inbox-monitor/token` that exists, and must be one of
+the monitor's key files (`~/.config/kijito-inbox-monitor/token[.<name>]`, `~/.config/kijito/api_token`,
+`~/.claude/.kijito_api_token[.<name>]`, the file itself rather than a link). Both refusals exit `2` before
+anything starts: the producer sends the key to that server for as long as it runs, so neither a flag nor
+an environment value (which a prompt-injected agent could write) may choose them. (Signed in through
 OAuth? Your agent can mint a read-only key from its own session, with your OK:
 `kijito_api_key(action="create", name=…, scopes=["memory.read"])`, then run the one redeem command
 the reply gives, which saves the key to `~/.config/kijito-inbox-monitor/token` itself so the key never
@@ -325,8 +350,8 @@ answer, the pane counts as not armed. The backup heartbeat watchdog is tmux-only
 against a stand-in wtmux (`tests/wtmux_lifecycle_test.sh`).
 If Claude Code runs in auto mode there, the auto-mode classifier refuses an agent's own edits to
 `~/.claude/settings.json`, so apply any settings change for self-drive yourself.
-Requirements everywhere: `bash` and `jq`; add `tmux` (or `wtmux` on native Windows) for the autonomy
-features. The one exception is `npx kijito-tools redeem-key` (see Install), which needs only Node and
+Requirements everywhere: `bash`, `jq` and `python3` (the inbox waiter); add `tmux` (or `wtmux` on
+native Windows) for the autonomy features. The one exception is `npx kijito-tools redeem-key` (see Install), which needs only Node and
 Python 3.9+ and runs in native Windows PowerShell.
 
 ## Managed vs. autonomous panes
@@ -341,7 +366,23 @@ Arming is per pane.
 To arm a pane, start tmux first, then launch the session inside it with `~/.claude/claude-armed.sh`
 (outside tmux it refuses and starts nothing, because there would be no pane to arm; set
 `KIJITO_ARMED_OUTSIDE_TMUX=1` to launch unarmed anyway). Or tell the agent to go autonomous
-mid-session and it runs `~/.claude/arm-session.sh on`. A plain `claude` session stays under your control.
+mid-session and it runs `~/.claude/arm-session.sh on`, which also starts the backup heartbeat for its
+pane (the heartbeat ends when that Claude Code session ends). A plain `claude` session stays under your
+control.
+
+**Run these from the right place.** Without `--pane`, `arm-session.sh` acts on the pane of the shell that
+runs it, so it has to run inside the agent's own Claude Code session: ask the agent, or type it there
+yourself with Claude Code's `!` prefix, for example `! ~/.claude/arm-session.sh off`. From any other
+shell (a second pane, a plain terminal) name the pane: `~/.claude/arm-session.sh --pane %3 off`. The
+pane id is `$TMUX_PANE` inside that pane, or `tmux list-panes -a -F '#{pane_id} #{session_name}'`. Run
+without `--pane` from a shell that is not a Claude Code session, `on`, `off`, `done` and `resume` change
+nothing, exit 4, and print the armed panes and the exact `--pane` command (`status` still answers, for
+that shell's own pane, and adds the list). `--pane` takes a pane of the current tmux server and refuses
+(exit 2) anything else. A Claude Code session never arms ANOTHER pane: `--pane <other pane> on` run from
+one is refused (exit 5), because an agent allowed to run `arm-session.sh` would otherwise be able to turn
+on the post-`/clear` autosend in a person's plain `claude` pane (a pane is armed from its own session, or
+by launching it with `claude-armed.sh`). Stopping one from a session (`--pane <other> off` or `done`) is
+allowed, and `~/.claude/.lifecycle/lifecycle.log` records which pane did it to which.
 
 - `~/.claude/arm-session.sh off` hands the pane back, including a pane `claude-armed.sh` launched: it
   removes the arm marker and writes a per-pane disarm marker that self-clear, the post-`/clear`
@@ -349,20 +390,26 @@ mid-session and it runs `~/.claude/arm-session.sh on`. A plain `claude` session 
   session is renamed or the pane moves to another session. `on` (or a new `claude-armed.sh` launch in
   that pane) lifts it. `off` exits 3 only when the environment arms the pane (`KIJITO_AUTOCATCHUP=1`)
   and the disarm marker cannot be written; it says so, and then the way out is to quit that claude and
-  start plain `claude`.
+  start plain `claude`. In its own session's pane that was not armed (no valid marker, no
+  `KIJITO_AUTOCATCHUP=1`), or was already turned off, `off` says so, changes nothing, lists the armed
+  panes with the `--pane` command for them, and exits 6: it is not idempotent, so a session asked to "stop
+  the agent" cannot report success for its own unarmed pane.
 - `~/.claude/arm-session.sh done` tells the backup heartbeat the pane's work is finished, so it stops
   nudging the idle pane (otherwise it nudges about every 20 minutes for as long as the pane is idle).
   The pane stays armed and its inbox stays watched. The marker lifts itself when the pane works again
   (its output changes after it had settled), and a self-clear lifts it too; `~/.claude/arm-session.sh
   resume` lifts it by hand.
 - `~/.claude/arm-session.sh status` is read-only and answers for the session that runs it, from its own
-  shell: `in_tmux=yes pane=%N` or `in_tmux=no`, then whether the pane is armed, disarmed or done. To decide whether a session is in tmux, use that or `$TMUX_PANE`, never a line in
-`~/.claude/.lifecycle/lifecycle.log`: every session on the machine writes to that log.
+  shell: `in_tmux=yes pane=%N` or `in_tmux=no`, then whether the pane is armed, disarmed or done, and
+  whether a backup heartbeat watches it (`heartbeat=yes`). `--pane %N status` answers for another pane,
+  except for its environment, which cannot be read from outside. To decide whether a session is in tmux,
+  use `status` or `$TMUX_PANE`, never a line in `~/.claude/.lifecycle/lifecycle.log`: every session on the
+  machine writes to that log.
 
 What can type into an armed pane: you; the SessionStart hook's catch-up prompt after a launch or
 `/clear` (from the pane's own session only); the self-clear loop's own `/clear` (sent by
-`self-clear.sh`); the backup heartbeat's idle nudge (`claude-armed.sh` starts it with the session; turn
-it off with `KIJITO_HEARTBEAT=0`, details in
+`self-clear.sh`); the backup heartbeat's idle nudge (`claude-armed.sh` starts it with the session, and
+`arm-session.sh on` run by the session does too; turn it off with `KIJITO_HEARTBEAT=0`, details in
 [`providers/claude/wiring/README.md`](providers/claude/wiring/README.md)); and, only if you opt in with
 `KIJITO_REMOTE_CONTROL=1`, Claude Code Remote Control from your claude.ai session list. Beyond the
 toolkit, anything with access to your tmux server can send keys to any pane.
@@ -379,9 +426,17 @@ heartbeat's nudge and the status line's yellow all mean that 60%.
 A pane clears itself only after both steps:
 
 1. `/kijito-qa-memory` curates memory, writes a current-state note that begins with `RESUME NOW:`,
-   and confirms with a fresh subagent that a cold start can resume. It records a pass token.
+   makes sure that note is the persona's designated pointer (`kijito_persona(action="set_pointer", …)`,
+   so `kijito_startup` shows it in full), and confirms with a fresh subagent that a cold start can
+   resume. It records a pass token.
 2. `self-clear.sh` checks that the kill switch is off, the pane is armed, it is not a subagent, it is
    in tmux (or wtmux), the target pane is alive, and the pass token is **fresh**.
+
+   ⚠️ The subagent check (exit 6) fires only when `CLAUDE_AGENT_TYPE` or `CLAUDE_CODE_AGENT` is set, and
+   Claude Code does not set either today, so in practice it never fires. A subagent shares its parent's
+   session id and pane, so what actually keeps one from clearing its parent is that nothing tells a
+   subagent to run `self-clear.sh`, the pass token (one clear per `/kijito-qa-memory` pass), and the kill
+   switch.
 
 Every one of those is a property of *this* clear — above all, "is the handoff good enough to survive
 it?" There is deliberately no count-based cycle cap and no every-N human checkpoint: a count
@@ -399,44 +454,169 @@ To stop all autonomous sending and clearing, create the file `~/.claude/.lifecyc
 
 ## Unattended panes: permissions
 
-The installer writes no permission rules. An armed pane runs these on its own, and in Claude Code's
-default mode each one waits for your approval unless a rule allows it:
+After every `/clear` an armed pane runs commands by itself: the catch-up skill, the inbox waiter, the
+context check, the memory pass and `self-clear.sh`. In Claude Code's default mode each one waits for an
+approval unless a rule allows it, and nobody is there to give it: the heartbeat never types into a menu,
+and an approval prompt is a menu (after a quiet window the lifecycle log shows `HEARTBEAT_SKIP … shows an
+interactive menu`). **So the loop needs one of these, or the first prompt after a `/clear` stops the pane:**
 
-- `~/.claude/myctx.sh`, `~/.claude/kijito-qa-pass.sh`, `~/.claude/self-clear.sh`,
-  `~/.claude/arm-session.sh on|off|done|resume|status`;
-- the inbox waiter, `python3 -I ~/.claude/kijito-inbox-wait.py --persona … --events …`;
-- the Kijito MCP tools (reads and writes).
+- **The allow list below**, in `~/.claude/settings.json`. It works in every permission mode. Add it
+  yourself, or run the installer again with `--allow-loop` (`npx kijito-tools --allow-loop`), which backs
+  up `settings.json` and appends exactly these rules to `permissions.allow`, keeping yours. Without that
+  flag the installer writes no permission rules.
+- **Auto mode**: `~/.claude/claude-armed.sh --permission-mode auto` (where your plan has it). A
+  classifier reviews each action instead of prompting; it can still refuse one.
 
-The heartbeat never types into a menu, and an approval prompt is a menu, so a pane waiting on one stays
-stuck until you answer it (after a quiet window the lifecycle log shows `HEARTBEAT_SKIP … shows an
-interactive menu`). To let a pane run, allow those commands in `permissions.allow` in
-`~/.claude/settings.json`, for example:
+`--permission-mode dontAsk`, or `"denyInsteadOfPrompting": true` under `permissions`, also keeps a pane
+from waiting on a prompt, but by refusing everything that is not allowed. With either of them the loop
+runs only if the allow list is there too; together they are a good setup for a pane that runs for days.
+Avoid `bypassPermissions` outside an isolated machine. `claude-armed.sh` passes its arguments to
+`claude`, so any `--permission-mode` works there. Read Claude Code's permission documentation before you
+widen anything.
 
 ```json
-"permissions": {
-  "allow": [
-    "Bash(~/.claude/myctx.sh)",
-    "Bash(~/.claude/kijito-qa-pass.sh)",
-    "Bash(~/.claude/self-clear.sh)",
-    "Bash(~/.claude/arm-session.sh *)",
-    "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
-    "mcp__kijito__*"
-  ]
+{
+  "permissions": {
+    "allow": [
+      "Bash(~/.claude/myctx.sh *)",
+      "Bash(~/.claude/kijito-qa-pass.sh *)",
+      "Bash(~/.claude/self-clear.sh *)",
+      "Bash(~/.claude/arm-session.sh *)",
+      "Bash(~/.claude/inbox-selftest.sh *)",
+      "Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)",
+      "Bash(pgrep -f *)",
+      "Bash(ls ~/.kijito-monitor/)",
+      "Bash(ls ~/.cache/kijito-inbox-monitor/)",
+      "Bash(ls ~/.local/state/kijito-inbox-monitor/)",
+      "Edit(./.kijito_persona)",
+      "Skill(kijito-start)",
+      "Skill(kijito-start *)",
+      "Skill(kijito-qa-memory)",
+      "Skill(kijito-qa-memory *)",
+      "mcp__kijito__kijito_browse",
+      "mcp__kijito__kijito_correct",
+      "mcp__kijito__kijito_fade",
+      "mcp__kijito__kijito_get",
+      "mcp__kijito__kijito_hive_claim",
+      "mcp__kijito__kijito_hive_inbox",
+      "mcp__kijito__kijito_hive_release",
+      "mcp__kijito__kijito_persona",
+      "mcp__kijito__kijito_presence",
+      "mcp__kijito__kijito_recall",
+      "mcp__kijito__kijito_recent",
+      "mcp__kijito__kijito_remember",
+      "mcp__kijito__kijito_startup",
+      "mcp__kijito__kijito_update",
+      "mcp__plugin_kijito_kijito__kijito_browse",
+      "mcp__plugin_kijito_kijito__kijito_correct",
+      "mcp__plugin_kijito_kijito__kijito_fade",
+      "mcp__plugin_kijito_kijito__kijito_get",
+      "mcp__plugin_kijito_kijito__kijito_hive_claim",
+      "mcp__plugin_kijito_kijito__kijito_hive_inbox",
+      "mcp__plugin_kijito_kijito__kijito_hive_release",
+      "mcp__plugin_kijito_kijito__kijito_persona",
+      "mcp__plugin_kijito_kijito__kijito_presence",
+      "mcp__plugin_kijito_kijito__kijito_recall",
+      "mcp__plugin_kijito_kijito__kijito_recent",
+      "mcp__plugin_kijito_kijito__kijito_remember",
+      "mcp__plugin_kijito_kijito__kijito_startup",
+      "mcp__plugin_kijito_kijito__kijito_update",
+      "mcp__claude_ai_Kijito_ai__kijito_browse",
+      "mcp__claude_ai_Kijito_ai__kijito_correct",
+      "mcp__claude_ai_Kijito_ai__kijito_fade",
+      "mcp__claude_ai_Kijito_ai__kijito_get",
+      "mcp__claude_ai_Kijito_ai__kijito_hive_claim",
+      "mcp__claude_ai_Kijito_ai__kijito_hive_inbox",
+      "mcp__claude_ai_Kijito_ai__kijito_hive_release",
+      "mcp__claude_ai_Kijito_ai__kijito_persona",
+      "mcp__claude_ai_Kijito_ai__kijito_presence",
+      "mcp__claude_ai_Kijito_ai__kijito_recall",
+      "mcp__claude_ai_Kijito_ai__kijito_recent",
+      "mcp__claude_ai_Kijito_ai__kijito_remember",
+      "mcp__claude_ai_Kijito_ai__kijito_startup",
+      "mcp__claude_ai_Kijito_ai__kijito_update"
+    ]
+  }
 }
 ```
 
-A Bash rule matches the command text as typed, so these cover the commands as the skills and the hook
-write them (`~/.claude/...`); a rule without `*` matches exactly one command. Name the MCP rule after
-your server: `mcp__kijito__*` for a server named `kijito`, `mcp__plugin_kijito_kijito__*` for the
-plugin. Setting `"denyInsteadOfPrompting": true` under `permissions` makes a call that would wait on a
-prompt fail instead, so the agent continues rather than waiting. Choose the permission mode you are
-comfortable with for an unattended pane (`claude-armed.sh` passes flags through to `claude`, for example
-`--permission-mode`), and read Claude Code's permission documentation before you widen anything.
+The MCP rules name, one by one, the 14 Kijito tools the loop's skills, hook and snippet name
+(`kijito_browse`, `kijito_correct`, `kijito_fade`, `kijito_get`, `kijito_hive_claim`, `kijito_hive_inbox`,
+`kijito_hive_release`, `kijito_persona`, `kijito_presence`, `kijito_recall`, `kijito_recent`,
+`kijito_remember`, `kijito_startup`, `kijito_update`), each under the three usual connections: a server
+named `kijito` (`mcp__kijito__`), the Kijito plugin (`mcp__plugin_kijito_kijito__`), and the claude.ai
+connector (`mcp__claude_ai_Kijito_ai__`). If you gave your Kijito server another name, add the same 14
+rules under that name (`mcp__<that name>__kijito_startup` and so on), never `mcp__<that name>__*`.
+
+**Two things to know before you add them.** These rules apply to every Claude Code session on this
+machine, not only to armed panes: `~/.claude/settings.json` is read by all of them. And
+`kijito_persona`, which the loop needs to designate its pointer (`set_pointer`), also allows `retire`,
+`merge` and `rename` without a prompt, because an allow rule cannot limit a tool's parameters.
+
+Every command the SessionStart hook, the skills, the CLAUDE.md snippet and the heartbeat's nudge can tell
+the agent to run, and the rule that allows it:
+
+| The agent runs | Told by | Rule |
+|---|---|---|
+| `~/.claude/myctx.sh` | snippet, hook, heartbeat nudge | `Bash(~/.claude/myctx.sh *)` |
+| `~/.claude/kijito-qa-pass.sh` | `kijito-qa-memory` | `Bash(~/.claude/kijito-qa-pass.sh *)` |
+| `~/.claude/self-clear.sh` | snippet, heartbeat nudge | `Bash(~/.claude/self-clear.sh *)` |
+| `~/.claude/arm-session.sh on` / `off` / `done` / `resume` / `status` | snippet, heartbeat nudge | `Bash(~/.claude/arm-session.sh *)` |
+| `~/.claude/inbox-selftest.sh --persona <p>` | `kijito-inbox-start.sh` | `Bash(~/.claude/inbox-selftest.sh *)` |
+| `python3 -I ~/.claude/kijito-inbox-wait.py --persona '<p>' --events '<stream>'` (and `--help`) | hook, `kijito-start`, `kijito-inbox-start.sh` | `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)` |
+| `pgrep -f "^tail -n 0 -F .*<stream>"` | hook, `kijito-start` | `Bash(pgrep -f *)` |
+| `ls ~/.kijito-monitor/` (and the two other stream directories) | `kijito-start` | `Bash(ls ~/.kijito-monitor/)`, `Bash(ls ~/.cache/kijito-inbox-monitor/)`, `Bash(ls ~/.local/state/kijito-inbox-monitor/)` |
+| writing `./.kijito_persona` | hook (no marker yet) | `Edit(./.kijito_persona)` |
+| the `kijito-start` skill | the post-`/clear` prompt, snippet | `Skill(kijito-start)`, `Skill(kijito-start *)` |
+| the `kijito-qa-memory` skill | snippet, heartbeat nudge | `Skill(kijito-qa-memory)`, `Skill(kijito-qa-memory *)` |
+| the 14 Kijito tools above (`kijito_startup`, `kijito_persona`, `kijito_hive_inbox`, `kijito_remember`, …) | both skills, hook, snippet | `mcp__kijito__kijito_startup`, `mcp__kijito__kijito_persona`, `mcp__kijito__kijito_hive_inbox`, `mcp__kijito__kijito_remember` and the rest of the MCP rules above (one per tool and connection) |
+
+Needs no rule: starting the cold-boot subagent (the Agent tool), and read-only commands inside the
+working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still ask (or are refused under
+`dontAsk`): `~/.claude/kijito-inbox-start.sh` (starting the inbox producer is a one-time setup step a
+person runs, and the producer survives `/clear`, so the loop never needs it), `ps -eo pid,etime,command |
+grep …` and `kill <pid>` for stacked inbox consumers, restarting the inbox producer (`systemctl --user …`,
+`launchctl kickstart …`), and writing the project `CLAUDE.md` (optional: the current-state note is
+designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too).
+Every Kijito tool the loop does not name still asks too, and these five on purpose: `kijito_admin`
+(admin deletes and suspensions), `kijito_api_key` (minting and revoking keys), `kijito_configure` (memory
+settings), `kijito_unlock` (unlocking encrypted memory) and `kijito_theme` (it can delete themes). The
+rules for the work itself are yours to add.
+
+A Bash rule matches the command text as typed, so these match the commands as the hook and the skills
+write them (`~/.claude/...`); if your agent runs a script by its full path, add the same rule with that
+path. A trailing ` *` also matches the bare command, and a command joined with `&&` needs every part
+allowed.
+
+## Troubleshooting the self-clear loop
+
+- **It never clears.** Most often the agent never measured: the recycle starts only when the agent runs
+  `~/.claude/myctx.sh` and sees about 60%, and `self-clear.sh` never measures by itself. The CLAUDE.md
+  snippet tells the agent to measure at each natural boundary (after it finishes a step, before it
+  starts a long one, and after any large tool output), so check that the snippet is in
+  `~/.claude/CLAUDE.md`. Then check that the pane is armed and in tmux (`~/.claude/arm-session.sh
+  status`), that the measured context has reached the target (if `myctx.sh` says the window is ASSUMED,
+  see [The status line](#the-status-line)), and the lifecycle log
+  (`grep SELFCLEAR ~/.claude/.lifecycle/lifecycle.log`) for a refused clear and its reason.
+- **It is stuck on a permission prompt.** Answer it, then allow the loop's commands so it does not stop
+  there again (see [Unattended panes](#unattended-panes-permissions), or run the installer with
+  `--allow-loop`).
+- **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
+  of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
+  `~/.claude/arm-session.sh --pane %N off`; run by the claude in another pane, whose own pane was not
+  armed, it exits 6 and lists the armed panes. Inside the agent's session: `! ~/.claude/arm-session.sh off`.
+  To stop every pane on the machine at once: `touch ~/.claude/.lifecycle/STOP`.
+- **The next session did not pick up the work.** The `kijito_startup` reply for the persona must
+  contain the section `## Your current state (pointer [<id>])`, near the top. If it says no current-state pointer is designated, ask the
+  session to run `/kijito-qa-memory`, which designates the note (`kijito_persona(action="set_pointer",
+  …)`) and checks that a fresh agent can resume from it. The note should start with `RESUME NOW:` and
+  say what to do next.
 
 ## Settings you can change
 
-Environment variables. Set the ones a script reads in the agent's environment (the `env` block of
-`~/.claude/settings.json`); set the launcher and heartbeat ones in the shell that runs `claude-armed.sh`.
+Every environment variable the scripts and the installer read. Set the ones a script reads in the
+agent's environment (the `env` block of `~/.claude/settings.json`); set the launcher and heartbeat ones
+in the shell that runs `claude-armed.sh`, and the installer's in the shell that runs the installer.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -444,15 +624,36 @@ Environment variables. Set the ones a script reads in the agent's environment (t
 | `KIJITO_QA_TTL` | `1800` | Seconds a `kijito-qa-memory` pass stays fresh for `self-clear.sh`. |
 | `KIJITO_SELFCLEAR_DELAY` | `3.0` | Seconds `self-clear.sh` waits before it types `/clear`. |
 | `KIJITO_SEND_SETTLE` | `1.2` | Seconds between typing a prompt into the pane and pressing Enter (self-clear, auto-send, heartbeat). |
+| `KIJITO_AUTOCATCHUP_DELAY` | `4.0` (the installer writes it) | Seconds the post-`/clear` auto-send waits for the session to be ready before it types the catch-up prompt. |
+| `KIJITO_AUTOCATCHUP_PROMPT` | the `kijito-start` prompt | Your own text for the catch-up prompt an armed pane sends itself. |
+| `KIJITO_AUTOCATCHUP` | unset | `1` arms every session that has it. `claude-armed.sh` sets it for the claude it launches; in the `env` block of `settings.json` it would arm every session on the machine. `arm-session.sh off` overrides it per pane. |
 | `KIJITO_API_TOKEN_FILE` | `~/.claude/.kijito_api_token` | The key file `claude-armed.sh` loads into `KIJITO_API_TOKEN`. |
 | `KIJITO_API_TOKEN_PREFER_ENV` | unset | `1`: keep an inherited `KIJITO_API_TOKEN` when it differs from the key file. |
 | `KIJITO_ARMED_OUTSIDE_TMUX` | unset | `1`: `claude-armed.sh` launches (unarmed) outside tmux instead of refusing. |
-| `KIJITO_HEARTBEAT` | on | `0`: `claude-armed.sh` starts no backup heartbeat. |
+| `KIJITO_HEARTBEAT` | on | `0`: neither `claude-armed.sh` nor `arm-session.sh on` starts a backup heartbeat. |
 | `HEARTBEAT_POLL` | `300` | Seconds between heartbeat checks of the pane. |
 | `HEARTBEAT_QUIET` | `4` | Unchanged checks in a row before the heartbeat nudges (4 × 300 s = 20 minutes). |
+| `HEARTBEAT_UNCONSUMED_SECS` | `600` | Seconds a persona's event stream may hold unread wake events with no consumer before the heartbeat raises "inbox deaf". |
+| `KIJITO_REMOTE_CONTROL` | off | `1`: `claude-armed.sh` enables Claude Code Remote Control. |
+| `KIJITO_RC_PREFIX` | the folder's persona | The session-name prefix `claude-armed.sh` gives Remote Control, so the pane is easy to spot in your session list. |
 | `KIJITO_CONNECTOR_CHECK` | on | `0`: the SessionStart connector check stays silent (for a Kijito connection it cannot see). |
 | `KIJITO_MODE` | on | `off`: run without Kijito (generic catch-up prompt, no connector check). |
-| `KIJITO_REMOTE_CONTROL` | off | `1`: `claude-armed.sh` enables Claude Code Remote Control. |
+| `KIJITO_LC_DIR` | `~/.claude/.lifecycle` | Where the arm, disarm and done markers, the QA pass token, the window records and `lifecycle.log` live. |
+| `KIJITOMON_BIN` | found on `PATH`, then `~/.local/bin`, `/usr/local/bin` | The `kijito-inbox-monitor` program, if it lives somewhere else. |
+| `KIJITOMON_TOKEN_FILE` | the first that exists of `~/.claude/.kijito_api_token.<persona>`, `~/.claude/.kijito_api_token`, `~/.config/kijito-inbox-monitor/token` | The API key file `inbox-selftest.sh` and `kijito-inbox-start.sh` use. `kijito-inbox-start.sh` accepts only the monitor's key files (see [Proving the inbox wake path](#proving-the-inbox-wake-path)). |
+| `KIJITO_BASE` | `https://api.kijito.ai` | The Kijito API that `inbox-selftest.sh` and `kijito-inbox-start.sh` talk to. `kijito-inbox-start.sh` accepts another base only when `~/.config/kijito-inbox-monitor/api_base` (yours, mode `0600`) names the same one. |
+| `KIJITOMON_UA` | `kijito-inbox-selftest/1.0` | The User-Agent of the self-test's requests. |
+| `KIJITO_TOOLS_FETCH_TIMEOUT` | `15` | Seconds the installer waits for its `origin/main` freshness check (git checkouts only). |
+| `KIJITO_TOOLS_MAIN_REMOTE` | `origin` | The remote whose `main` `--from-main` installs (git checkouts only). |
+
+Also read, but set for you, so leave them alone: `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PROJECT_DIR`,
+`CLAUDE_CONFIG_DIR`, `CLAUDECODE` and `CLAUDE_PID` (Claude Code); `TMUX`, `TMUX_PANE`, `TMUX_TMPDIR`,
+`WTMUX_PID` and `WTMUX_PANE` (tmux, wtmux); `KIJITO_ARMED_BY` and `KIJITO_API_TOKEN` (`claude-armed.sh`);
+`HEARTBEAT_WATCH_PID` (`arm-session.sh on`, for the heartbeat it starts); `XDG_CACHE_HOME` (your
+system); `CLAUDE_AGENT_TYPE` and `CLAUDE_CODE_AGENT`, which the self-clear subagent check looks for and
+Claude Code does not set today (see [Self-clear gate](#self-clear-gate)). Test hooks the suite uses:
+`KIJITO_LC_LIB`, `KIJITO_LC_TEST`, `KIJITO_MYCTX`, `KIJITO_SELFTEST`, `SELFTEST_PERSONA`. The inbox
+monitor's own variables are in its README.
 
 ## Running without Kijito
 
@@ -493,6 +694,16 @@ bash tests/catchup_persona_marker_test.sh    # the hook uses the marker's person
 bash tests/skills_prefix_test.sh             # the skills accept any Kijito tool prefix
 bash tests/recycle_target_test.sh            # one recycle target (about 60%) everywhere
 bash tests/readme_parity_test.sh             # the packaged README is the repo README
+bash tests/loop_permissions_test.sh          # every command the loop runs after a /clear is allowed by one list
+bash tests/inbox_start_trust_test.sh         # kijito-inbox-start.sh sends a key only from a key file, only where you said
+bash tests/pointer_designation_test.sh       # the skills designate the current-state note as the pointer
+bash tests/measure_schedule_test.sh          # the snippet says when to measure context
+bash tests/arm_session_pane_test.sh          # arm-session.sh --pane, and no silent action on the wrong pane
+bash tests/statusline_keep_test.sh           # your own status line is kept; myctx says when the window is assumed
+bash tests/install_git_home_test.sh          # a packaged install inside a git-repo HOME installs
+bash tests/pypi_launcher_cwd_test.sh         # pipx run --persona marks the folder it ran from
+bash tests/install_next_steps_test.sh        # the installer's Next: list has the loop's opt-in step
+bash tests/readme_accuracy_test.sh           # every variable the code reads is in the README, and the rest
 node --test providers/codex/wake-helper/kijito-wake-helper.test.mjs \
             providers/codex/wake-helper/integration.test.mjs  # codex wake helper
 node providers/codex/tools/refresh-manifest.mjs --check       # codex gated hashes are current

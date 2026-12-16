@@ -114,10 +114,14 @@ armed_in_pane() {   # $1 = session name, $2 = extra env; the pane waits for a go
     "while [ ! -f '$T/go.$1' ]; do sleep 0.2; done; env HOME='$T/home' PATH='$T/bin:$PATH' KIJITO_REMOTE_CONTROL=0 KIJITO_LC_DIR='$LC' $2 bash '$ARMED'; touch '$T/done.$1'; sleep 60"
   tmux list-panes -t "$1" -F '#{pane_id}'
 }
-hb_count() { pgrep -f "heartbeat-watchdog\.sh ${1}\$" | while read -r p; do case "$PREEXISTING" in *" $p "*) ;; *) echo "$p";; esac; done | grep -c .; }
+# A watchdog's argv is `heartbeat-watchdog.sh %N [<socket>]` (claude-armed.sh passes its server's socket).
+hb_count() { pgrep -f "heartbeat-watchdog\.sh ${1}( |\$)" | while read -r p; do case "$PREEXISTING" in *" $p "*) ;; *) echo "$p";; esac; done | grep -c .; }
 
 PC=$(armed_in_pane c ""); touch "$T/go.c"; sleep 2
 [ "$(hb_count "$PC")" = 1 ] && ok "one watchdog is running for the pane while the session runs" 1 || ok "watchdog started" 0 "count=$(hb_count "$PC")"
+SOCKP="$(cd -P "$TMUX_TMPDIR" && pwd -P)/tmux-$(id -u)/default"
+pgrep -f "heartbeat-watchdog\.sh $PC " >/dev/null && [ -n "$(ps -A -ww -o args= | grep -F -- "heartbeat-watchdog.sh $PC $SOCKP" | grep -v grep)" ] \
+  && ok "its argv names this server's socket after the pane ($SOCKP)" 1 || ok "watchdog argv carries the socket" 0 "$(ps -A -ww -o args= | grep 'heartbeat-watchdog.sh' | grep -v grep)"
 wait_for '[ -f "$T/done.c" ]' 15; sleep 0.5
 [ "$(hb_count "$PC")" = 0 ] && ok "and it is stopped when the session exits" 1 || ok "watchdog stopped on exit" 0 "count=$(hb_count "$PC")"
 

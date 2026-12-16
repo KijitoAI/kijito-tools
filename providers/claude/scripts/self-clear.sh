@@ -88,6 +88,17 @@ if [ -x "$_myctx" ]; then
   _m=$("$_myctx" 2>/dev/null) && case "$_m" in
     *%*) ctx=$(printf '%s' "$_m" | sed -n 's/.*= *\([0-9.]*%\).*/\1/p'); [ -n "$ctx" ] || ctx="UNPARSED" ;;
   esac
+  # ⛔ AN ASSUMED WINDOW GETS BOTH FIGURES. When nothing recorded the window, myctx divides by an assumed
+  # 1M and adds the 200k reading, and the snippet tells the agent to act on the 200k one. Logging only the
+  # first would record a pane that recycled at 75% as one that went at 15%: a wrong number in the audit log.
+  case "$ctx" in
+    *%) case "$_m" in
+          *ASSUMED*"on a 200k window this is "*)
+            _a=$(printf '%s' "$_m" | sed -n 's/.*on a 200k window this is \([0-9.]*%\).*/\1/p')
+            ctx="$ctx(window-assumed-1M;${_a:-unparsed}@200k)" ;;
+          *ASSUMED*) ctx="$ctx(window-assumed-1M;over-200k-tokens)" ;;
+        esac ;;
+  esac
 fi
 lc_log SELFCLEAR_FIRE "cycle=$cyc delay=$delay ctx=$ctx"
 ( sleep "$delay"

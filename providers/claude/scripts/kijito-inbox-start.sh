@@ -3,9 +3,19 @@
 #
 #   ~/.claude/kijito-inbox-start.sh --persona <name> [--token-file <file>] [--api-base <url>]
 #
-# The API is https://api.kijito.ai unless --api-base, $KIJITO_BASE or ~/.config/kijito-inbox-monitor/api_base
-# (written during key pickup for a non-default server) names another - in that order. The producer and the
-# self-test both get it (ignoring the file would leave a self-hosted producer polling the hosted API).
+# The API is https://api.kijito.ai. Another server is used only when ~/.config/kijito-inbox-monitor/api_base,
+# a one-line file YOU write (yours, mode 0600), names it; --api-base or $KIJITO_BASE may repeat that base,
+# and one that names any other base is refused. The key file (--token-file or $KIJITOMON_TOKEN_FILE; by
+# default the first of ~/.claude/.kijito_api_token.<persona>, ~/.claude/.kijito_api_token and
+# ~/.config/kijito-inbox-monitor/token that exists) must be one of the monitor's key files:
+# ~/.config/kijito-inbox-monitor/token[.*], ~/.config/kijito/api_token* or ~/.claude/.kijito_api_token*.
+# The producer and the self-test both get the base.
+#
+# WHY THE BASE AND THE KEY FILE ARE PINNED (the monitor's --redeem-key rule): this script sends the key
+# file's contents as a bearer token to whatever base it is given, and starts a producer that keeps sending
+# it after the session ends. Under prompt injection a flag and an environment value are both written by
+# the attacker, so neither may choose the server or the file; only the person can, by writing the
+# owner-only api_base file. Every refusal happens before anything is started or sent.
 #
 # WHY THIS EXISTS. Installing the monitor does not start it: without this step nothing ever STARTS it,
 # the installer's self-test says "COULD NOT MEASURE: no persona", and no message is ever sent.
@@ -17,18 +27,20 @@
 # does NOT survive a reboot or logout (see the monitor README, "Running the producer for real").
 # Exit: 0 = the WAKE is proven end to end · 3 = the stream is proven and only your agent's consumer is left
 # (NOT done - the text says what to arm) · 1 = a hop failed · 2 = could not run (no persona, no monitor, no
-# token), with the exact fix printed. Never 0 before the wake is proven: an agent reads 0 as "done".
+# token, or a server or key file it will not use), with the exact fix printed. Never 0 before the wake is
+# proven: an agent reads 0 as "done".
 set -u
-PERSONA=""; TOKEN_FILE="${KIJITOMON_TOKEN_FILE:-}"; API_BASE=""; API_FROM=""
+PERSONA=""; TOKEN_FILE="${KIJITOMON_TOKEN_FILE:-}"; TOKEN_FROM=""; API_BASE=""; API_FROM=""
+[ -n "$TOKEN_FILE" ] && TOKEN_FROM="\$KIJITOMON_TOKEN_FILE"
 while [ $# -gt 0 ]; do
   case "$1" in
     --api-base) API_BASE=${2:-}; API_FROM="--api-base"; shift 2 ;;
     --api-base=*) API_BASE=${1#*=}; API_FROM="--api-base"; shift ;;
     --persona) PERSONA=${2:-}; shift 2 ;;
     --persona=*) PERSONA=${1#*=}; shift ;;
-    --token-file) TOKEN_FILE=${2:-}; shift 2 ;;
-    --token-file=*) TOKEN_FILE=${1#*=}; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --token-file) TOKEN_FILE=${2:-}; TOKEN_FROM="--token-file"; shift 2 ;;
+    --token-file=*) TOKEN_FILE=${1#*=}; TOKEN_FROM="--token-file"; shift ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -38,21 +50,73 @@ _lib="$_dir/kijito-persona-lib.sh"; [ -r "$_lib" ] || _lib="$HOME/.claude/kijito
 . "$_lib" || { echo "COULD NOT RUN: cannot source kijito-persona-lib.sh"; exit 2; }
 SELFTEST="${KIJITO_SELFTEST:-$_dir/inbox-selftest.sh}"; [ -x "$SELFTEST" ] || SELFTEST="$HOME/.claude/inbox-selftest.sh"
 WAITER="$_dir/kijito-inbox-wait.py"; [ -f "$WAITER" ] || WAITER="$HOME/.claude/kijito-inbox-wait.py"
+# The lines printed for the AGENT name the installed copies as ~/.claude/…, the way the SessionStart hook
+# and the skills write them: a Bash allow rule matches the command text as typed, so an absolute
+# /Users/<you>/.claude/… line matched no `Bash(python3 -I ~/.claude/kijito-inbox-wait.py *)` rule and an
+# unattended pane stopped on a permission prompt. Any other location (a repo copy) stays absolute.
+# shellcheck disable=SC2088  # the ~ is meant literally: the agent's shell expands it
+_tilde() { case "$1" in "$HOME/.claude/"*) printf '~/.claude/%s' "${1#"$HOME/.claude/"}" ;; *) printf '%s' "$1" ;; esac; }
 
 # ── 0. which API ───────────────────────────────────────────────────────────────────────────────────
+# The hosted API is always allowed. Any other base - loopback included, since an injected command can start
+# a local fake server too - only when it equals the api_base file, and only when that file is a regular file
+# of yours at mode 0600 (the check kijito-inbox-monitor --redeem-key makes on the same file): an agent must
+# not be able to point this script's key at a server by writing a flag or an environment value.
+DEFAULT_BASE="https://api.kijito.ai"
 API_FILE="$HOME/.config/kijito-inbox-monitor/api_base"
-if [ -z "$API_BASE" ] && [ -n "${KIJITO_BASE:-}" ]; then API_BASE=$KIJITO_BASE; API_FROM="\$KIJITO_BASE"; fi
-if [ -z "$API_BASE" ] && [ -s "$API_FILE" ]; then
-  API_BASE=$(head -n 1 "$API_FILE" | tr -d '[:space:]'); API_FROM="~/.config/kijito-inbox-monitor/api_base"
+# shellcheck disable=SC2088  # printed for the person; the ~ is not expanded on purpose
+API_FILE_SHOWN="~/.config/kijito-inbox-monitor/api_base"
+if [ "$API_FROM" = "--api-base" ] && [ -z "$API_BASE" ]; then
+  echo "COULD NOT RUN: --api-base is empty. Leave it out to use $DEFAULT_BASE."; exit 2
 fi
+if [ -z "$API_FROM" ] && [ -n "${KIJITO_BASE:-}" ]; then API_BASE=$KIJITO_BASE; API_FROM="\$KIJITO_BASE"; fi
+# The file: trusted only as a regular file (not a link) of this user at exactly 0600. Its one line, ends
+# trimmed; a second line or inner whitespace makes it no base at all, as it does for the monitor.
+FILE_BASE=""; FILE_STATE=absent
+if [ -e "$API_FILE" ] || [ -L "$API_FILE" ]; then
+  if [ -n "$(find "$API_FILE" -maxdepth 0 -type f -user "$(id -u)" -perm 600 2>/dev/null)" ]; then
+    FILE_STATE=trusted
+    FILE_BASE=$(cat "$API_FILE" 2>/dev/null); FILE_BASE=${FILE_BASE#"${FILE_BASE%%[![:space:]]*}"}
+    FILE_BASE=${FILE_BASE%"${FILE_BASE##*[![:space:]]}"}
+    case "$FILE_BASE" in *[[:space:]]*) FILE_STATE=invalid ;; esac
+    FILE_BASE=${FILE_BASE%/}
+    [ -n "$FILE_BASE" ] || FILE_STATE=absent       # an empty file names no server
+  else
+    FILE_STATE=untrusted
+  fi
+fi
+if [ -z "$API_FROM" ] && [ "$FILE_STATE" != absent ]; then API_BASE=$FILE_BASE; API_FROM=$API_FILE_SHOWN; fi
 API_BASE=${API_BASE%/}
+_refuse_base() {  # $1 = why; nothing has been started or sent
+  echo "COULD NOT RUN: $1"
+  echo "  Nothing was started and nothing was sent: this script hands your API key to the server it is given,"
+  echo "  so a server other than $DEFAULT_BASE is used only when you name it in $API_FILE_SHOWN."
+  echo "  For your own Kijito server, write its base there yourself (one line, e.g. https://kijito.example.org)"
+  echo "  and chmod 600 it; an agent must not create or change that file. Then run this again, with no"
+  echo "  --api-base (or with the same base)."
+  exit 2
+}
+if [ "$FILE_STATE" = untrusted ] && { [ "$API_FROM" = "$API_FILE_SHOWN" ] || [ "$API_BASE" != "$DEFAULT_BASE" ]; }; then
+  _refuse_base "$API_FILE_SHOWN is not a regular file of yours with mode 0600, so it cannot name a server (fix: chmod 600 it, and make sure it is yours and not a link)."
+fi
+if [ "$FILE_STATE" = invalid ] && { [ "$API_FROM" = "$API_FILE_SHOWN" ] || [ "$API_BASE" != "$DEFAULT_BASE" ]; }; then
+  _refuse_base "$API_FILE_SHOWN does not hold one API base on one line."
+fi
 if [ -n "$API_BASE" ]; then
   case "$API_BASE" in
-    http://*|https://*) export KIJITO_BASE="$API_BASE" ;;
+    http://*|https://*) ;;
     *) echo "COULD NOT RUN: the API base from $API_FROM is not an http(s) URL."
-       echo "  Fix: put the server's address (e.g. https://kijito.example.org) there, or pass --api-base <url>."
+       echo "  Fix: put the server's address (e.g. https://kijito.example.org) in $API_FILE_SHOWN (one line, chmod 600)."
        exit 2 ;;
   esac
+  if [ "$API_BASE" != "$DEFAULT_BASE" ] && [ "$API_FROM" != "$API_FILE_SHOWN" ]; then
+    if [ "$FILE_STATE" = absent ]; then
+      _refuse_base "$API_FROM names $API_BASE, which is not $DEFAULT_BASE, and $API_FILE_SHOWN does not exist (or names no server)."
+    elif [ "$API_BASE" != "$FILE_BASE" ]; then
+      _refuse_base "$API_FROM names $API_BASE, but $API_FILE_SHOWN allows only $FILE_BASE."
+    fi
+  fi
+  export KIJITO_BASE="$API_BASE"
 fi
 
 # ── 1. persona ─────────────────────────────────────────────────────────────────────────────────────
@@ -86,8 +150,47 @@ fi
 if [ -z "$TOKEN_FILE" ]; then
   for tf in "$HOME/.claude/.kijito_api_token.$PERSONA" "$HOME/.claude/.kijito_api_token" \
             "$HOME/.config/kijito-inbox-monitor/token"; do
-    [ -s "$tf" ] && { TOKEN_FILE=$tf; break; }
+    [ -s "$tf" ] && { TOKEN_FILE=$tf; TOKEN_FROM="the default key file"; break; }
   done
+fi
+# THE KEY FILE IS ONE OF THE MONITOR'S OWN KEY FILES, whoever named it. The producer sends the file's
+# contents, whatever they are, as a bearer token, so a --token-file pointing anywhere else would mail out any
+# one-line secret on the disk. KEY_LOCATIONS is a copy of KEY_LOCATIONS in kijito_inbox_monitor.py, relative to
+# your home (tests/inbox_start_trust_test.sh fails when the two differ). A location's directory is compared
+# after resolving links, so a linked ~/.claude still counts; the file itself must not be a link (the
+# monitor's rule for these files).
+KEY_LOCATIONS=(
+  ".config/kijito-inbox-monitor/token"
+  ".config/kijito/api_token"
+  ".config/kijito-inbox-monitor/token.*"
+  ".config/kijito/api_token*"
+  ".claude/.kijito_api_token*"
+)
+_key_location_ok() {  # $1 = path; 0 when it names a file at one of KEY_LOCATIONS
+  local p=$1 d b pat pd
+  case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+  case "$p" in */) return 1 ;; esac
+  d=$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd -P) || return 1
+  b=$(basename -- "$p")
+  for pat in "${KEY_LOCATIONS[@]}"; do
+    pd=$(cd -P -- "$HOME/${pat%/*}" 2>/dev/null && pwd -P) || continue
+    [ "$d" = "$pd" ] || continue
+    # shellcheck disable=SC2254  # the location's last part is a glob on purpose
+    case "$b" in ${pat##*/}) return 0 ;; esac
+  done
+  return 1
+}
+if [ -n "$TOKEN_FILE" ]; then
+  if ! _key_location_ok "$TOKEN_FILE" || [ -L "$TOKEN_FILE" ]; then
+    cat <<EOF
+COULD NOT RUN: $TOKEN_FROM names $TOKEN_FILE, which is not one of the monitor's key files.
+  Nothing was started and nothing was sent: the producer sends the file's contents to the server as your
+  API key, so it reads a key only from ~/.config/kijito-inbox-monitor/token (or token.<persona>),
+  ~/.config/kijito/api_token, or ~/.claude/.kijito_api_token[.<persona>] - the file itself, not a link.
+  Fix: move the key to one of those (chmod 600), then run this again with that path or with no --token-file.
+EOF
+    exit 2
+  fi
 fi
 if [ -z "$TOKEN_FILE" ] || [ ! -s "$TOKEN_FILE" ]; then
   cat <<EOF
@@ -181,9 +284,9 @@ The monitor is running and your stream is receiving mail. The WAKE is not proven
 the stream. In Claude Code, have your agent run this with the Bash tool and run_in_background=true, and
 re-arm it each time it wakes (it exits on the first event, which is what wakes the agent; background Bash
 has no time limit, while the Monitor tool stops every watch after 30 minutes):
-  python3 -I $WAITER --persona $(printf '%q' "$PERSONA") --events $(printf '%q' "$EVENTS")
+  python3 -I $(_tilde "$WAITER") --persona $(printf '%q' "$PERSONA") --events $(printf '%q' "$EVENTS")
 then send itself one message (kijito_hive_send to "$PERSONA") and confirm it was woken - or re-run:
-  $SELFTEST --persona $PERSONA
+  $(_tilde "$SELFTEST") --persona $(printf '%q' "$PERSONA")
 Not done until that says the wake is PROVEN.
 EOF
 exit 3

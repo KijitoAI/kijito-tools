@@ -44,6 +44,12 @@ for that pane automatically** and stops it when the session exits. It is idempot
 already watching the pane (for example one of the supervised units below), it is left alone and not
 stopped on exit. Opt out with `KIJITO_HEARTBEAT=0`.
 
+A pane armed mid-session gets one too: when the session itself runs `~/.claude/arm-session.sh on` ("go
+autonomous"), the script starts the heartbeat for its pane, tied to that session's `claude` process
+(`HEARTBEAT_WATCH_PID`): the heartbeat exits when that `claude` exits, and the lifecycle log says
+`HEARTBEAT_EXIT … the session that started this heartbeat (pid N) has ended`. Run from another shell
+(`--pane`), `on` starts none, because there is no session to tie it to. Same opt-out.
+
 The supervised forms below are still useful if you want the heartbeat to outlive the session's launcher
 (for example across a crash of the `claude-armed.sh` process itself). ⚠️ Known limit: a watchdog is
 identified by its pane id only, so a machine running **two** tmux servers can mistake another server's
@@ -83,11 +89,13 @@ launchd has no `%`-specifier problem, so the pane id goes in verbatim.
 ## Or just run it
 
 ```sh
-nohup ~/.claude/heartbeat-watchdog.sh "$TMUX_PANE" >/dev/null 2>&1 &
+nohup ~/.claude/heartbeat-watchdog.sh "$TMUX_PANE" "${TMUX%%,*}" >/dev/null 2>&1 &
 ```
 
 Fine for a single session; it dies with the shell that started it, which is why the supervised forms
-above exist.
+above exist. The second argument is the tmux server's socket: pane ids repeat across tmux servers, so
+with it a watchdog for this server's `%1` is never taken for another server's. The units above run
+without it and watch the default server's pane.
 
 ## Checking it
 

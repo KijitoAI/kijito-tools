@@ -47,7 +47,9 @@ while IFS= read -r line; do printf '%s\n' "$line" >> "$1/received"; echo "noted"
 AGENT
 tm new-session -d -s done -x 200 -y 20 -c "$T/proj" "bash '$T/agent.sh' '$T/state'"
 PA=$(tm list-panes -t done -F '#{pane_id}' | head -1)
-inpane() { env -u WTMUX_PANE -u WTMUX_PID -u KIJITO_AUTOCATCHUP TMUX="$TM" TMUX_PANE="$PA" HOME="$T/home" KIJITO_LC_DIR="$LC" KIJITO_LC_LIB="$LIB" "$@"; }
+# KIJITO_LC_TEST=1: the test process stands in for the pane's own Claude Code session (arm-session.sh
+# otherwise refuses a caller it can measure is not one; tests/arm_session_pane_test.sh covers that).
+inpane() { env -u WTMUX_PANE -u WTMUX_PID -u KIJITO_AUTOCATCHUP TMUX="$TM" TMUX_PANE="$PA" HOME="$T/home" KIJITO_LC_DIR="$LC" KIJITO_LC_LIB="$LIB" KIJITO_LC_TEST=1 "$@"; }
 nudges() { local n; n=$(grep -c 'Backup heartbeat' "$T/state/received" 2>/dev/null); echo "${n:-0}"; }
 wait_for() { local i=0; while [ "$i" -lt "$2" ]; do eval "$1" && return 0; sleep 1; i=$((i+1)); done; return 1; }
 start_wd() {

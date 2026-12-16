@@ -16,14 +16,26 @@ DEST="$HOME/.claude"
 # the marker. Validated BEFORE anything is installed, so a bad name or a conflicting marker leaves
 # nothing half-done. Other arguments are ignored here, as they always were.
 PERSONA_ARG=""; PERSONA_GIVEN=0
+# --allow-loop: merge the self-clear loop's own permission rules (loop-permissions.json, next to this
+# file) into permissions.allow. ⛔ OPT-IN ONLY: without the flag this installer writes no permission rule.
+ALLOW_LOOP=0
+# --statusline: use the kijito-tools status line even where settings.json already has one of the user's
+# own. Without it a status line that is not ours is kept (README: the installer leaves your settings alone).
+STATUSLINE_FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --persona)   [ $# -ge 2 ] || { echo "ERROR: --persona needs a name. Nothing was installed." >&2; exit 2; }
                  PERSONA_ARG="$2"; PERSONA_GIVEN=1; shift 2 ;;
     --persona=*) PERSONA_ARG="${1#*=}"; PERSONA_GIVEN=1; shift ;;
+    --allow-loop) ALLOW_LOOP=1; shift ;;
+    --statusline) STATUSLINE_FORCE=1; shift ;;
     *)           shift ;;
   esac
 done
+LOOP_RULES="$PROVIDER_ROOT/loop-permissions.json"
+if [ "$ALLOW_LOOP" = 1 ] && ! jq -e '.allow | type == "array" and length > 0' "$LOOP_RULES" >/dev/null 2>&1; then
+  echo "ERROR: --allow-loop: $LOOP_RULES is missing or unreadable (is jq installed?). Nothing was installed." >&2; exit 2
+fi
 MARKER="$PWD/.kijito_persona"
 if [ "$PERSONA_GIVEN" = 1 ]; then
   # The marker rule (kijito-persona-lib.sh): the payload is the first line with the ENDS trimmed.
@@ -146,8 +158,35 @@ fi
 # person and to the agent) when no Kijito MCP server is configured, and prints nothing otherwise.
 HOOK=$(jq -n --arg cmd "bash $DEST/session-catchup-hint.sh" --arg kc "bash $DEST/kijito-connector-check.sh" \
   '{matcher:"startup|clear|compact", hooks:[{type:"command", command:$cmd}, {type:"command", command:$kc}]}')
-jq --arg home "$DEST" --argjson hook "$HOOK" '
-  .statusLine = {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0}
+# --allow-loop: the loop's own rules, appended to permissions.allow after whatever is there already (order
+# kept, nothing removed, no duplicates, so a re-run adds nothing). Without the flag $loop is empty and
+# the permissions block is not touched at all.
+LOOP_JSON='[]'
+[ "$ALLOW_LOOP" = 1 ] && LOOP_JSON="$(jq -c '.allow' "$LOOP_RULES")"
+if [ "$ALLOW_LOOP" = 1 ] && ! jq -e '(.permissions // {}) | type == "object" and ((.allow // []) | type == "array")' "$SET_REAL" >/dev/null 2>&1; then
+  echo "ERROR: --allow-loop: permissions.allow in $SET_REAL is not a list, so the loop's rules cannot be added to it." >&2
+  echo "       settings.json was not changed (the scripts and skills above are installed). Fix that key and run again." >&2
+  exit 2
+fi
+LOOP_ADDED="$(jq -r --argjson loop "$LOOP_JSON" '$loop - ((.permissions.allow // []) | if type == "array" then . else [] end) | .[]' "$SET_REAL" 2>/dev/null || true)"
+# ⛔ THE STATUS LINE: OURS, OR THE USER'S OWN, NEVER SILENTLY REPLACED. This used to overwrite any
+# statusLine, although the README says the installer leaves your settings alone (the backup kept it, but
+# nothing said so). Now: none, or ours (statusline-context.sh) → set ours; someone else's → keep it,
+# unless --statusline. Keeping it has a cost the person should know about, because only our status line
+# records the window size myctx.sh divides by, so the install says so and how to switch.
+SL_OLD="$(jq -r 'if .statusLine == null then "" elif (.statusLine | type) == "object" then (.statusLine.command // (.statusLine | tostring)) else (.statusLine | tostring) end' "$SET_REAL" 2>/dev/null || true)"
+# "Ours" is the exact shape this installer writes (bash <dir>/statusline-context.sh), so a command of
+# the user's own that merely calls our script inside a longer command line is theirs, and is kept.
+SL_OURS=0
+case "$SL_OLD" in
+  *[\;\&\|\`\$\(\)\<\>]*) ;;                                     # a composite command: the user's own
+  "bash "*/statusline-context.sh) SL_OURS=1 ;;
+esac
+SL_KEEP=false
+[ -n "$SL_OLD" ] && [ "$SL_OURS" = 0 ] && [ "$STATUSLINE_FORCE" = 0 ] && SL_KEEP=true
+jq --arg home "$DEST" --argjson hook "$HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
+  .statusLine = (if $keepsl then .statusLine
+                 else {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0} end)
   | .totalTokensReminder = (.totalTokensReminder // "countdown")
   | .env = ((.env // {}) + {KIJITO_AUTOCATCHUP_DELAY: ((.env.KIJITO_AUTOCATCHUP_DELAY) // "4.0")})
   | .hooks = (.hooks // {})
@@ -155,6 +194,10 @@ jq --arg home "$DEST" --argjson hook "$HOOK" '
       ((.hooks.SessionStart // [])
         | map(select([ (.hooks[]?.command // "") ] | any(test("session-catchup-hint|kijito-connector-check")) | not)))
       + [$hook] )
+  | if ($loop | length) > 0 then
+      .permissions = (.permissions // {})
+      | .permissions.allow = ((.permissions.allow // []) as $a | $a + ($loop - $a))
+    else . end
 ' "$SET_REAL" > "$SET_REAL.tmp"
 jq -e . "$SET_REAL.tmp" >/dev/null
 # chmod the temp file BEFORE the rename, not settings.json after it: mv is atomic, so there is
@@ -184,7 +227,33 @@ if [ "$FRESH" = 1 ]; then
 else
   echo "✓ settings.json merged, mode 0600 (backup: $BAK)"
 fi
-echo "  (it sets the status line, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
+echo "  (it sets the status line unless you have your own, the SessionStart hooks, totalTokensReminder \"countdown\" if you had none, and KIJITO_AUTOCATCHUP_DELAY)"
+_sl_show=$(printf '%s' "$SL_OLD" | head -c 120)
+if [ "$SL_KEEP" = true ]; then
+  echo "→ Kept your own status line ($_sl_show)."
+  echo "  The kijito-tools status line shows the context figure, and it is what records the window size"
+  echo "  ~/.claude/myctx.sh divides by; without it myctx.sh assumes 1M tokens and says so, unless you set"
+  echo "  CTX_WINDOW in the env block of settings.json (e.g. \"CTX_WINDOW\": \"200000\")."
+  echo "  To use the kijito-tools status line instead, run the installer again with --statusline"
+  echo "  (e.g. npx kijito-tools --statusline); settings.json is backed up first."
+elif [ "$STATUSLINE_FORCE" = 1 ] && [ -n "$SL_OLD" ] && [ "$SL_OURS" = 0 ] && [ -n "$BAK" ]; then
+  echo "✓ --statusline: replaced your status line ($_sl_show) with kijito-tools'; yours is in $BAK"
+fi
+if [ "$ALLOW_LOOP" = 1 ]; then
+  if [ -n "$LOOP_ADDED" ]; then
+    echo "✓ --allow-loop: added the self-clear loop's own rules to permissions.allow (nothing else was changed):"
+    printf '%s\n' "$LOOP_ADDED" | sed 's/^/      /'
+    echo "  To take them out again, delete those lines from permissions.allow in $SET_REAL."
+  else
+    echo "✓ --allow-loop: the self-clear loop's rules were already in permissions.allow; nothing added."
+  fi
+  # Said once, plainly, because neither is visible in the rule text: settings.json is read by every session,
+  # and an allow rule names a tool, not what it may do with its arguments.
+  echo "  These rules apply to EVERY Claude Code session on this machine, not only to armed panes. And"
+  echo "  kijito_persona, which the loop needs to designate its pointer (set_pointer), also allows retire, merge"
+  echo "  and rename without a prompt: an allow rule cannot limit a tool's parameters. No rule allows"
+  echo "  kijito_admin, kijito_api_key, kijito_configure, kijito_unlock or kijito_theme."
+fi
 
 # ── IS KIJITO CONNECTED? ─────────────────────────────────────────────────────────────────────────
 # Everything above installs the toolkit; none of it is memory. Memory needs a Kijito MCP server in Claude
@@ -317,6 +386,16 @@ echo "Its trigger (recycle at about 60% of the measured context window) lives th
 echo "armed pane never recycles. Memory, the inbox and the status line work without it. It changes how"
 echo "your agent behaves, so read it first; add it to ~/.claude/CLAUDE.md only if you want the loop."
 echo "Armed panes also need tmux: start tmux first, then launch with ~/.claude/claude-armed.sh."
+# ⛔ AND THE LOOP'S OWN COMMANDS MUST NOT WAIT ON A PROMPT. After every /clear the pane runs the catch-up
+# skill, the inbox waiter, myctx, the memory pass and self-clear by itself; in Claude Code's default mode
+# each one stops on an approval nobody is there to give, and the heartbeat never answers a prompt.
+if [ "$ALLOW_LOOP" = 1 ]; then
+  echo "The loop's own commands are allowed (--allow-loop, above), so an unattended pane does not stop on them."
+else
+  echo "The loop also needs its own commands allowed, or the first permission prompt after a /clear stops"
+  echo "the pane: run the installer again with --allow-loop (it adds exactly the rules the README lists under"
+  echo "\"Unattended panes\"), or run the pane in auto mode: ~/.claude/claude-armed.sh --permission-mode auto"
+fi
 
 # ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
 # ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and
@@ -330,13 +409,26 @@ echo "⚠️  RESTART CLAUDE CODE NOW. Hooks, skills and the status line are rea
 echo "    a session that is already running will NOT see anything installed above, and the skills"
 echo "    will look missing rather than broken. Quit and relaunch before judging the install."
 echo "    (The context meter measures the session it runs in: ask your agent to run ~/.claude/myctx.sh.)"
+# The self-clear loop's own steps go in the list too (an opt-in, never pushed), before the payoff line:
+# a list that stopped at "set up Kijito" left a person who wanted the loop with no next step for it.
+_loop_step() {  # $1 = item number
+  echo "  $1. Only if you want the self-clear loop: paste $DEST/kijito-tools.CLAUDE.md.snippet into ~/.claude/CLAUDE.md,"
+  if [ "$ALLOW_LOOP" = 1 ]; then
+    echo "     then start tmux and run ~/.claude/claude-armed.sh (the loop's commands are allowed: --allow-loop)."
+  else
+    echo "     allow the loop's commands (run the installer again with --allow-loop), then in tmux: ~/.claude/claude-armed.sh"
+  fi
+  echo "     Guide: https://kijito.ai/docs/self-clearing"
+}
 echo
 echo "Next:"
 if [ "${KIJITO_CONNECTED:-0}" = 1 ]; then
   echo "  1. Start a new Claude Code session and type:  set up Kijito"
-  echo "  2. In a later session, ask:  what did I tell you to remember?"
+  _loop_step 2
+  echo "  3. In a later session, ask:  what did I tell you to remember?"
 else
   echo "  1. Connect Kijito (the claude mcp add command above), then start Claude Code and sign in with /mcp."
   echo "  2. In that new session, type:  set up Kijito"
-  echo "  3. In a later session, ask:  what did I tell you to remember?"
+  _loop_step 3
+  echo "  4. In a later session, ask:  what did I tell you to remember?"
 fi

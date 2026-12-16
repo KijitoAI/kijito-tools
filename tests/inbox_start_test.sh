@@ -135,25 +135,26 @@ out=$(run FAKE_ST=cantsend); rc=${out##*rc=}
 [ "$rc" = 2 ] && grep -q 'NOT PROVEN YET' <<<"$out" && ! grep -q 'did NOT reach your stream' <<<"$out" \
   && grn "a test that could not be sent is exit 2 (what is missing), not 'not working'" || red "cantsend: rc=$rc $out"
 
-# Key pickup has the human write ~/.config/kijito-inbox-monitor/api_base for a non-default server; ignoring
-# it would leave the producer polling api.kijito.ai. The base is
-# --api-base > $KIJITO_BASE > that file (the monitor's own order, plus the file), and it reaches BOTH the
-# producer (--api-base) and the self-test ($KIJITO_BASE). Each case uses a fresh persona so a producer starts.
+# Key pickup has the human write ~/.config/kijito-inbox-monitor/api_base (one line, chmod 600) for a
+# non-default server; ignoring it would leave the producer polling api.kijito.ai. That file is what allows a
+# non-default base: --api-base or $KIJITO_BASE may repeat it (the flag first), and one naming any other base
+# is refused (tests/inbox_start_trust_test.sh). The base reaches BOTH the producer (--api-base) and the
+# self-test ($KIJITO_BASE). Each case uses a fresh persona so a producer starts.
 _started_with() { grep -- "--persona $1 " "$T/km_args" | tail -1; }
 if _started_with tester | grep -q -- '--api-base'; then red "no base configured: the producer was still given --api-base"
 else grn "no base configured: the producer gets no --api-base (the monitor's hosted default)"; fi
-printf 'http://127.0.0.1:7490/\n' > "$H/.config/kijito-inbox-monitor/api_base"
+printf 'http://127.0.0.1:7490/\n' > "$H/.config/kijito-inbox-monitor/api_base"; chmod 600 "$H/.config/kijito-inbox-monitor/api_base"
 out=$(ARGS="--persona apifile" run); rc=${out##*rc=}
 if [ "$rc" = 3 ] && _started_with apifile | grep -q -- '--api-base http://127.0.0.1:7490 ' \
    && grep -q 'base=http://127.0.0.1:7490$' <<<"$out" && grep -q 'api   http://127.0.0.1:7490 (from ~/.config/kijito-inbox-monitor/api_base)' <<<"$out"; then
   grn "the api_base file reaches the producer and the self-test (trailing slash dropped)"
 else red "api_base file: rc=$rc started=[$(_started_with apifile)] $out"; fi
 out=$(ARGS="--persona apienv" run KIJITO_BASE=https://env.example.org); rc=${out##*rc=}
-_started_with apienv | grep -q -- '--api-base https://env.example.org ' && grep -q 'base=https://env.example.org$' <<<"$out" \
-  && grn "\$KIJITO_BASE beats the file" || red "env over file: started=[$(_started_with apienv)] $out"
-out=$(ARGS="--persona apiflag --api-base https://flag.example.org" run KIJITO_BASE=https://env.example.org); rc=${out##*rc=}
-_started_with apiflag | grep -q -- '--api-base https://flag.example.org ' && grep -q 'base=https://flag.example.org$' <<<"$out" \
-  && grn "--api-base beats \$KIJITO_BASE" || red "flag over env: started=[$(_started_with apiflag)] $out"
+[ "$rc" = 2 ] && [ -z "$(_started_with apienv)" ] && grep -q 'allows only http://127.0.0.1:7490' <<<"$out" \
+  && grn "a \$KIJITO_BASE other than the file is refused (2), and nothing starts" || red "env other than file: rc=$rc started=[$(_started_with apienv)] $out"
+out=$(ARGS="--persona apiflag --api-base http://127.0.0.1:7490" run KIJITO_BASE=https://env.example.org); rc=${out##*rc=}
+[ "$rc" = 3 ] && _started_with apiflag | grep -q -- '--api-base http://127.0.0.1:7490 ' && grep -q 'base=http://127.0.0.1:7490$' <<<"$out" \
+  && grn "--api-base (equal to the file) beats \$KIJITO_BASE, for the producer and the self-test" || red "flag over env: rc=$rc started=[$(_started_with apiflag)] $out"
 printf 'kijito.example.org\n' > "$H/.config/kijito-inbox-monitor/api_base"
 out=$(ARGS="--persona apibad" run); rc=${out##*rc=}
 [ "$rc" = 2 ] && grep -q 'is not an http(s) URL' <<<"$out" && [ -z "$(_started_with apibad)" ] \

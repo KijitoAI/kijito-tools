@@ -1,5 +1,76 @@
 # Changelog
 
+## Unreleased
+
+- **`kijito-inbox-start.sh` sends your key only where you said.** It sends a key file to an API base and
+  leaves a producer sending it, and it took both from `--token-file` and `--api-base` (or the environment),
+  checking only that the base was an http(s) URL: one command, which a prompt-injected agent can write, could
+  send any one-line secret on the disk to any https host. It now applies the monitor's `--redeem-key` rule: a
+  base other than `https://api.kijito.ai` only when it equals `~/.config/kijito-inbox-monitor/api_base` (a
+  file of yours at mode `0600`), and a key file only at the monitor's key locations (`KEY_LOCATIONS`, not a
+  link). Each refusal exits 2 before anything starts or sends. The loop's allow list no longer includes the
+  script: starting the producer is a one-time setup step a person runs, and the producer survives `/clear`.
+- **The self-clear loop's own permissions, as one list.** After every `/clear` an armed pane runs commands
+  by itself, and in default mode each one waited for an approval nobody was there to give. The README's
+  "Unattended panes" now has one complete allow list (`providers/claude/loop-permissions.json`) and a table of
+  every command the hook, skills, snippet and heartbeat can tell the agent to run with the rule that matches
+  it, and says plainly that the loop needs that list or auto mode (`dontAsk` and `denyInsteadOfPrompting`
+  keep a pane moving only by refusing, so they need the list too). `install.sh --allow-loop` appends exactly
+  that list to `permissions.allow` (backup first, your rules kept); without the flag the installer writes no
+  permission rule. The SessionStart hook and `kijito-inbox-start.sh` now print the installed scripts as
+  `~/.claude/…` (they printed an absolute path, which a `~/.claude/…` rule does not match). The MCP rules
+  name, one by one, the 14 Kijito tools the loop's skills, hook and snippet name, under each of the three
+  usual connections, never a wildcard: `kijito_admin`, `kijito_api_key`, `kijito_configure`,
+  `kijito_unlock` and `kijito_theme` still ask. The README and the installer say that these rules apply to
+  every Claude Code session on the machine, and that `kijito_persona` (needed for `set_pointer`) also
+  allows retire, merge and rename. `tests/loop_permissions_test.sh` derives the tool names from the
+  loop's text, so a new mention without a rule fails CI.
+- **The current-state note is designated as the persona's pointer.** `kijito-start` (new persona) and
+  `kijito-qa-memory` designate it with `kijito_persona(action="set_pointer", persona, memory_id)` (REST
+  `POST /api/persona/pointer`) and check that `kijito_startup` then shows
+  `## Your current state (pointer [<id>])`; `kijito-start` designates an existing but undesignated note
+  instead of writing a second one. Recording the id in the project `CLAUDE.md` is now optional.
+- **When to measure.** The CLAUDE.md snippet says to run `myctx.sh` at each natural boundary (after a step,
+  before a long one, after any large tool output), never estimating; the README has a troubleshooting
+  section ("It never clears": the agent never measured).
+- **`arm-session.sh --pane %N`** acts on a named pane of the current tmux server. Without it, `on`/`off`/
+  `done`/`resume` run from a shell that is not the pane's own Claude Code session change nothing, exit 4,
+  and print the armed panes and the exact `--pane` command (it used to report "AUTONOMY OFF" for the wrong
+  pane). The session is recognised by its `claude` process, or, when that process has another name (a
+  versioned binary, a renamed wrapper), by the `CLAUDE_PID` Claude Code exports, when that pid is one of the
+  caller's ancestors. `arm-session.sh on` run by the session also starts the backup heartbeat, which exits
+  when that session's `claude` does (`HEARTBEAT_WATCH_PID`).
+- **`arm-session.sh` after review.** A Claude Code session never arms another pane: `--pane <other> on` from
+  one exits 5 and changes nothing; `--pane <other> off` and `done` stay allowed and write one
+  `lifecycle.log` line naming the caller's pane and the target. `off` in its own session's pane that was not
+  armed (or was already off) says so, changes nothing, lists the armed panes and exits 6, instead of
+  "AUTONOMY OFF" and 0. The "start a heartbeat by hand" hint is gone (such a heartbeat outlived its claude).
+- **A backup heartbeat names its tmux server.** Pane ids repeat across tmux servers, so a watchdog for one
+  server's `%3` read as watching another server's `%3`. `claude-armed.sh` and `arm-session.sh on` now pass
+  the server's socket as the watchdog's second argument, and the "already watched" check matches socket and
+  pane; a watchdog with no socket (a systemd or launchd unit) counts for the default server only.
+- **The self-clear log line keeps both context figures** when `myctx.sh` had to assume the window:
+  `ctx=15.0%(window-assumed-1M;75.0%@200k)`, so a pane that recycled at 75% is not recorded as 15%.
+- **The pointer's place in `kijito_startup`'s reply is never assumed.** The skills and the README say to
+  look for the section `## Your current state (pointer [<id>])` (engine versions differ in where it sits),
+  that the designated pointer is authoritative (another pointer-looking note is not a tie: report it), and
+  that a faded note is refused with the advice to designate a live memory.
+- **Smaller rule fixes.** `Skill(kijito-start *)` and `Skill(kijito-qa-memory *)` join the exact `Skill(...)`
+  rules (a skill call with arguments is a different match), and the three stream-directory rules are exact
+  (`Bash(ls ~/.kijito-monitor/)` and its two siblings): `kijito-start` now lists those directories, so no
+  `*` is left that would also match an `ls` of any other path.
+- **Your own status line is kept** unless you pass `--statusline` (it was replaced). When no window is
+  recorded, `myctx.sh` now says so on its output line (`[window ASSUMED, not measured: on a 200k window this
+  is N%]`) and names the cause on stderr; the snippet says to act on the 200k figure unless the window is
+  known to be 1M.
+- **A packaged install inside a git-repo HOME installs**: the branch check applies only when kijito-tools is
+  the top of the work tree (a dotfiles HOME made the npx copy look like a branch and refused it). The PyPI
+  launcher runs the installer in your folder, so `pipx run kijito-tools --persona <name>` marks your project
+  (it wrote the marker inside the package).
+- The installer's closing "Next:" list has the loop's opt-in step; the README lists every environment
+  variable the scripts read, says three skills, says the subagent check (exit 6) cannot fire today, names
+  Node.js and how to install tmux, and links https://kijito.ai/docs/self-clearing.
+
 ## 0.2.26
 
 - **Vendored inbox monitor re-imported** (kijito-inbox-monitor f560c234, README only): the Claude Code

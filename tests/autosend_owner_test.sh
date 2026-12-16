@@ -43,7 +43,7 @@ cat > "$T/pane.sh" <<EOF
 #!/usr/bin/env bash
 export HOME="$T/home" KIJITO_LC_DIR="$T/lc" KIJITO_LC_STOP="$T/lc/STOP" CLAUDE_PROJECT_DIR="$T/proj"
 unset KIJITO_AUTOCATCHUP
-bash "$SD/arm-session.sh" on > "$T/arm.out" 2>&1
+bash "$SD/arm-session.sh" --pane "\$TMUX_PANE" on > "$T/arm.out" 2>&1   # a plain shell names its own pane
 echo "--- owner"            >> "$T/lc/lifecycle.log"; bash "$T/claude" --model opus
 echo "--- print-flag"       >> "$T/lc/lifecycle.log"; bash "$T/claude" -p "do a thing"
 echo "--- print-long"       >> "$T/lc/lifecycle.log"; bash "$T/claude" --print "do a thing"

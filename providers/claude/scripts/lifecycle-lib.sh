@@ -296,15 +296,48 @@ lc_pane_at_menu() {                                      # $1 = pane id; the las
 }
 
 # ── IS A BACKUP HEARTBEAT ALREADY WATCHING THIS PANE? ────────────────────────────────────────────
-# A watchdog's argv ENDS with its pane id (hand-run, nohup, the systemd unit's `%%%i`, and a launchd
-# ProgramArguments all render `…/heartbeat-watchdog.sh %N`), so anchoring on the END is what stops
-# `%1` from matching `%11`.
-# ⚠️ KNOWN LIMIT: the argv names a pane, not a tmux SERVER. A machine running two tmux servers (a second
-# `-L` socket) can see a watchdog for ITS `%2` as one for yours; the result is a skipped start, never a
-# double one. One server per machine — the normal layout — is unaffected.
-lc_heartbeat_running() {                                 # $1 = pane id
-  [ -n "${1:-}" ] || return 1
-  pgrep -f "heartbeat-watchdog\.sh ${1}\$" >/dev/null 2>&1
+# A pane id names a pane of ONE tmux server: every server numbers its panes from %0, so a machine with a
+# second server (a `-L`/`-S` socket) has two %3s. So a watchdog's argv is `…/heartbeat-watchdog.sh %N
+# <socket>` - the pane, then the physical path of its server's socket - and a watchdog counts for a pane only
+# when both match. A watchdog started with no socket (a systemd or launchd unit, a hand-run one, or one an
+# older kijito-tools started) talks to the DEFAULT server, so it counts only for a pane there; where the
+# caller's socket cannot be told at all it counts (a skipped start, never a double one).
+# _lc_phys <path>: the path with its directory resolved through links (/tmp -> /private/tmp on macOS).
+_lc_phys() {
+  local d
+  d=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) || { printf '%s' "$1"; return 0; }
+  printf '%s/%s' "$d" "$(basename -- "$1")"
+}
+# lc_tmux_socket [pane] -> the physical socket path of the tmux server this shell reaches (the pane's).
+lc_tmux_socket() {
+  local s
+  s=$(tmux display-message -p ${1:+-t "$1"} '#{socket_path}' 2>/dev/null)
+  [ -n "$s" ] || s=${TMUX%%,*}
+  [ -n "$s" ] || return 1
+  _lc_phys "$s"
+}
+lc_heartbeat_running() {                                 # $1 = pane id, $2 = its server's socket (default: asked)
+  local pane=${1:-} sock=${2:-} def pid i other
+  local -a argv=()
+  [ -n "$pane" ] || return 1
+  [ -n "$sock" ] || sock=$(lc_tmux_socket "$pane" 2>/dev/null) || sock=""
+  def=$(_lc_phys "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/default")
+  for pid in $(pgrep -f "heartbeat-watchdog\.sh ${pane}( |\$)" 2>/dev/null); do
+    _lc_argv "$pid"
+    other=""; i=0
+    while [ "$i" -lt "${#argv[@]}" ]; do
+      case "${argv[$i]}" in
+        *heartbeat-watchdog.sh) [ "${argv[$((i + 1))]:-}" = "$pane" ] && { other=${argv[$((i + 2))]:-none}; break; } ;;
+      esac
+      i=$((i + 1))
+    done
+    case "$other" in
+      '') ;;                                             # the pane id appeared elsewhere in the line
+      /*) { [ -z "$sock" ] || [ "$(_lc_phys "$other")" = "$sock" ]; } && return 0 ;;
+      *)  { [ -z "$sock" ] || [ "$sock" = "$def" ]; } && return 0 ;;   # no socket: the default server
+    esac
+  done
+  return 1
 }
 
 lc_env_armed()    { [ "${KIJITO_AUTOCATCHUP:-0}" = "1" ]; }
@@ -355,6 +388,90 @@ lc_hook_owns_pane() {
   # "could not tell" - behave as before rather than silently stall an armed owner's loop.
   return 2
 }
+
+# ── IS THE CALLER THIS PANE'S OWN CLAUDE CODE SESSION? ───────────────────────────────────────────
+# lc_caller_session <pane> -> 0 the process running this is the Claude Code session that owns <pane> (a
+# claude among its ancestors - found by its name, or as the CLAUDE_PID Claude Code exports when that pid is
+# an ancestor - whose tty is the pane's tty); sets LC_CALLER_CLAUDE_PID to that claude.
+#   1 it is NOT: a plain shell (no claude among its ancestors and no CLAUDECODE in its environment), a
+#     headless claude (-p/--print, or no tty), or a CLAUDECODE inherited from a session that is alive but
+#     is not an ancestor (a tmux server started from inside Claude Code hands its environment to every pane).
+#   2 COULD NOT TELL: a wtmux pane, no ps or tmux, a claude under its own pty (screen/script), or a
+#     CLAUDECODE whose session cannot be seen (a sandbox that hides the process tree). Callers behave as
+#     before on 2, so this can only ever add a refusal where the answer was measured.
+# ⚠️ WHY: `arm-session.sh off` typed into a SECOND pane's shell acted on that shell's own pane, printed
+# "AUTONOMY OFF (pane %1)" and exited 0 while the agent's pane stayed armed.
+# KIJITO_LC_TEST=1 answers 0 (the test-harness escape hatch, as in lc_pane_usable), with no claude pid.
+# shellcheck disable=SC2034  # read by the scripts that source this lib (arm-session.sh)
+LC_CALLER_CLAUDE_PID=""
+lc_caller_session() {
+  local pane=${1:-} p=$PPID i=0 found="" walked="" ancestors=" " comm tty ptty tok cp
+  local -a argv=()
+  LC_CALLER_CLAUDE_PID=""
+  [ "${KIJITO_LC_TEST:-0}" = "1" ] && return 0
+  case "$pane" in ''|wtmux-*) return 2 ;; esac
+  command -v ps >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1 || return 2
+  while [ "$i" -lt 24 ]; do
+    case "$p" in ''|*[!0-9]*) break ;; esac
+    [ "$p" -gt 1 ] || { walked=1; break; }
+    ancestors="$ancestors$p "
+    comm=$(ps -o comm= -p "$p" 2>/dev/null) || break
+    _lc_argv "$p"
+    if [ "${comm##*/}" = claude ] || [ "${argv[0]##*/}" = claude ]; then found=$p; break; fi
+    case "${argv[0]##*/}" in
+      node|bun|bash|sh|zsh|python|python3)
+        case "${argv[1]:-}" in */claude|claude|*claude-code/cli*) found=$p; break ;; esac ;;
+    esac
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); i=$((i + 1))
+  done
+  # THE NAME IS A HEURISTIC; CLAUDE_PID AMONG OUR OWN ANCESTORS IS A MEASUREMENT. Claude Code sets
+  # CLAUDECODE=1 and CLAUDE_PID (its own pid) for the commands it runs. A claude whose process is not named
+  # claude (a versioned binary, a renamed wrapper, exec -a) is walked past above; when CLAUDE_PID is one of
+  # the pids just walked, that pid IS the session, and the -p and tty checks below apply to it. Only a
+  # CLAUDE_PID that is alive and NOT an ancestor reads as inherited (further down).
+  if [ -z "$found" ] && [ "${CLAUDECODE:-}" = "1" ]; then
+    cp=${CLAUDE_PID:-}
+    case "$cp" in
+      ''|*[!0-9]*) ;;
+      *) case "$ancestors" in *" $cp "*) found=$cp; _lc_argv "$cp" ;; esac ;;
+    esac
+  fi
+  if [ -n "$found" ]; then
+    for tok in "${argv[@]}"; do case "$tok" in -p|--print|--print=*) return 1 ;; esac; done
+    tty=$(ps -o tty= -p "$found" 2>/dev/null | tr -d ' ')
+    case "$tty" in ''|'?'|'??'|-) return 1 ;; esac
+    ptty=$(tmux display-message -p -t "$pane" '#{pane_tty}' 2>/dev/null)
+    [ -n "$ptty" ] || return 2
+    # shellcheck disable=SC2034  # read by the scripts that source this lib (arm-session.sh)
+    if [ "/dev/${tty#/dev/}" = "$ptty" ]; then LC_CALLER_CLAUDE_PID=$found; return 0; fi
+    return 2
+  fi
+  [ -n "$walked" ] || return 2
+  if [ "${CLAUDECODE:-}" = "1" ]; then
+    cp=${CLAUDE_PID:-}
+    case "$cp" in ''|*[!0-9]*) return 2 ;; esac
+    ps -o comm= -p "$cp" >/dev/null 2>&1 && return 1     # alive and visible, yet not our ancestor: inherited
+    return 2
+  fi
+  return 1
+}
+
+# lc_armed_panes -> one line per pane whose arm marker validates on the live multiplexer and that is not
+# disarmed: "<pane> <session:window.pane> <command>". Only marker-armed panes: a pane armed solely through
+# KIJITO_AUTOCATCHUP=1 in settings.json has no marker to find (claude-armed.sh always writes one).
+lc_armed_panes() {
+  local f p where
+  for f in "$KIJITO_LC_DIR"/arm.*; do
+    [ -f "$f" ] || continue
+    p=${f##*/arm.}
+    lc_marker_armed "$p" || continue
+    lc_disarmed "$p" && continue
+    where=""
+    _lc_wt_valid "$p" || where=$(tmux display-message -p -t "$p" '#{session_name}:#{window_index}.#{pane_index} #{pane_current_command}' 2>/dev/null)
+    printf '%s %s\n' "$p" "${where:-?}"
+  done
+}
+
 # _lc_argv <pid> -> sets the array argv to that process's arguments: exact tokens from /proc (Linux), else
 # the ps command line split on whitespace (macOS; a quoted argument with spaces splits, which only matters
 # for a prompt that contains a bare -p - a known residual edge).

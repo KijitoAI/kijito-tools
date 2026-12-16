@@ -61,11 +61,15 @@ if [ "${KIJITO_HEARTBEAT:-1}" != "0" ] && [ -n "${TMUX_PANE:-}" ]; then
   [ -f "$hb_script" ] || hb_script="$HOME/.claude/heartbeat-watchdog.sh"
   if [ ! -f "$hb_script" ]; then
     echo "claude-armed: no heartbeat-watchdog.sh next to this script or in ~/.claude — running without the backup heartbeat" >&2
-  elif command -v lc_heartbeat_running >/dev/null 2>&1 && lc_heartbeat_running "$TMUX_PANE"; then
-    :   # already watched — by a supervisor unit or a previous launch
   else
-    nohup bash "$hb_script" "$TMUX_PANE" >/dev/null 2>&1 &
-    hb_pid=$!
+    # The server's socket goes in the watchdog's argv: pane ids repeat across tmux servers.
+    hb_sock=$(command -v lc_tmux_socket >/dev/null 2>&1 && lc_tmux_socket "$TMUX_PANE" 2>/dev/null) || hb_sock=""
+    if command -v lc_heartbeat_running >/dev/null 2>&1 && lc_heartbeat_running "$TMUX_PANE" "$hb_sock"; then
+      :   # already watched — by a supervisor unit or a previous launch
+    else
+      nohup bash "$hb_script" "$TMUX_PANE" ${hb_sock:+"$hb_sock"} >/dev/null 2>&1 &
+      hb_pid=$!
+    fi
   fi
 fi
 trap 'rm -f "$marker"; [ -n "$hb_pid" ] && kill "$hb_pid" 2>/dev/null' EXIT INT TERM

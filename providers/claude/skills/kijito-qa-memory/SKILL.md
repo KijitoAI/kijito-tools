@@ -38,7 +38,7 @@ kijito_presence(persona="<you>", status="mid kijito-qa-memory — inbox frozen")
 Enumerate EVERY candidate insight from this session — don't filter yet:
 - decisions made · findings/results · bugs found · lessons & gotchas · reusable recipes/commands · state changes · things you now believe that you didn't before · corrections to prior belief.
 
-For each candidate ask: **"Is this already an atomic memory?"** If not, write it now:
+For each candidate ask: **"Is this already an atomic memory?"** If not, write it now with `kijito_remember`:
 - one insight per memory (if you wrote "5 things about X", that's 5 memories);
 - front-load the exact words a later search/teammate would use;
 - set `persona` + `project`; pick honest `importance` (don't inflate; 0.85+ never decays).
@@ -60,9 +60,13 @@ Only move on when BOTH questions return nothing.
 Update your living current-state / next-steps pointer (e.g. a stable memory you `kijito_update` in place) so it ALONE drives the next session:
 - **OPEN with an imperative to continue** — `RESUME NOW: <next concrete action>` — not a description, or the next session asks "what should I work on?" instead of acting.
 - then: the single active task · exact next steps · DONE-WHEN criteria · key anchor memory IDs.
-- if **no pointer exists yet** (new persona/project), CREATE one as a stable memory and record its ID — that is your pointer from now on (a cold boot has nothing to read otherwise).
+- ⛔ **the pointer must be DESIGNATED, not just written.** The next session, and the resume after a self-clear, read the persona's designated pointer: the one `kijito_startup` shows in full under `## Your current state (pointer [<id>])`. `kijito_update` keeps the designation, and correcting the pointer with `kijito_correct` moves it to the correction. So run `kijito_startup(persona="<P>")` and look for that section in the reply (it is near the top; servers differ in where, so look for the heading, not for a position):
+  - it names your note's id → you are set;
+  - it says `No current-state pointer is designated for "<P>"` (perhaps naming `Your likely current-state note is [<id>]`) → designate your EXISTING note, never write a second one: `kijito_persona(action="set_pointer", persona="<P>", memory_id=<id>)` (REST: `POST /api/persona/pointer` with `{"action": "set_pointer", "persona": "<P>", "memory_id": <id>}`);
+  - **no pointer exists yet** (new persona/project) → CREATE one as a stable memory, then designate it the same way (write it with `kijito_remember`).
+  Then run `kijito_startup(persona="<P>")` again and confirm it shows `## Your current state (pointer [<id>])` naming that id. Do not start Phase 4 until it does: a cold boot reads the designated pointer, and without one it has nothing to read. (Recording the id in your project `CLAUDE.md` is an optional convenience for people, never the mechanism.)
 - if the work is **DONE** (DONE-WHEN met), do NOT write `RESUME NOW` — mark it COMPLETE so the next boot reports done. A stale imperative on finished work causes an infinite self-clear loop.
-- if self-managing an **autonomous workstream**, `kijito_hive_claim` it first so a concurrent same-persona session can't clobber the handoff; release when done.
+- if self-managing an **autonomous workstream**, `kijito_hive_claim` it first so a concurrent same-persona session can't clobber the handoff; release it with `kijito_hive_release` when done.
 
 ## Phase 4 — COLD-BOOT VERIFY (confirm, don't assume — DO NOT SKIP)
 
@@ -71,7 +75,7 @@ Update your living current-state / next-steps pointer (e.g. a stable memory you 
 Prove the memory works in a context that has never seen this conversation. Spawn a **fresh general-purpose subagent** (NOT a fork — a fork inherits your context and would cheat the test). Give it only this:
 
 > You are a brand-new session. Connect to Kijito and cold-boot: `kijito_startup(persona="<P>", project="<J>")`, then read the current-state pointer it names and the memories it links. Using ONLY what Kijito returns (you have no other context), report:
-> — Require ONE unambiguous top current-state result and FAIL the boot if it is absent or tied with another plausible live pointer.
+> — Require ONE unambiguous top current-state result and FAIL the boot if it is absent or tied with another plausible live pointer. The pointer is the section of the `kijito_startup` reply headed `## Your current state (pointer [<id>])` (look for the heading, not a position); FAIL the boot if startup says instead that no current-state pointer is designated. The designated pointer is authoritative; another note that looks like a pointer is not a tie: report it (it should be faded).
 > — Treat a predecessor marked `Source: version_history`, or one reachable only by a `version_of` edge at importance ≤ 0.1, as retired audit history regardless of its body; note it exists but never follow its `RESUME NOW`. Judge liveness the way each tool shows it: `kijito_get` renders a definitive `Status:` line (`retired (believed-false — corrected; …)` on a corrected record — trust it); `kijito_recall` / `kijito_startup` / `kijito_browse` render no Status, so there judge by `importance` (retired ≈ 0.1) / `confidence` (retired ≈ 0.05).
 > 1. the single active task in progress,
 > 2. the exact next step to take right now,
@@ -98,7 +102,7 @@ Compare its report to ground truth:
 
 ## Done report
 
-State plainly: N memories created, N corrected, N faded; the current-state pointer ID; and the cold-boot verdict ("a fresh agent reconstructed the active task + next steps + DONE-WHEN, 2 consecutive clean boots"). If you cannot say that, you are not done.
+State plainly: N memories created, N corrected, N faded; the current-state pointer ID, designated (`kijito_startup` shows it); and the cold-boot verdict ("a fresh agent reconstructed the active task + next steps + DONE-WHEN, 2 consecutive clean boots"). If you cannot say that, you are not done.
 
 **Then record the pass:** run `~/.claude/kijito-qa-pass.sh`. This writes the token `self-clear.sh` requires — without a passing cold-boot verify you cannot self-clear, by design. The token is consumed by one `/clear`, so each recycle needs a fresh kijito-qa-memory pass.
 

@@ -3,7 +3,9 @@
 The bash scripts and skills are shipped as package data under ``_assets/``. We locate
 them through ``importlib.resources`` (works whether the package is installed normally or
 run via ``pipx run``) and shell out to ``bash``. ``install.sh`` resolves its siblings
-relative to its own directory, so we run it with ``cwd`` set to the assets directory.
+relative to its own path, so it runs in the caller's working directory, as the npm launcher runs it:
+``--persona`` writes the marker of the folder the person ran the installer from, and the connector
+check looks at that folder's project settings.
 
 ONE EXCEPTION, ``redeem-key``: ``pipx run --spec 'kijito-tools>=0.2.17' kijito-tools redeem-key
 --kind ...`` (or ``uvx --from 'kijito-tools>=0.2.17' kijito-tools redeem-key ...``; always with the floor, since a
@@ -209,12 +211,12 @@ def run_installer(argv) -> int:
 
     # For a normally installed wheel (pip/pipx unpack to disk) this is a real path and its
     # siblings (scripts/, skills/) are present next to install.sh.
+    # ⛔ NO cwd=: install.sh finds its siblings from its own path, but it writes --persona's marker into
+    # $PWD and asks about $PWD's project. Run from the package's assets directory (as it was through
+    # 0.2.26), `pipx run kijito-tools --persona alice` wrote the marker into site-packages, not the project.
     assets = resources.files("kijito_tools").joinpath("_assets")
     install_sh = assets.joinpath("install.sh")
-    return subprocess.call(
-        [bash, str(install_sh), *argv],
-        cwd=str(assets),
-    )
+    return subprocess.call([bash, str(install_sh), *argv])
 
 
 def main(argv=None) -> int:

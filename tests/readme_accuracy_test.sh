@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Does the README say what the code does: every environment variable, the skill count, the subagent gate,
+# the prerequisites, and where the self-clearing guide is?
+#
+# WHY THIS EXISTS (eval 2026-12-16, docs vs code). The README claimed to list "every environment variable
+# the scripts read" but missed KIJITO_LC_DIR, KIJITO_RC_PREFIX, KIJITOMON_BIN, KIJITO_BASE and
+# HEARTBEAT_UNCONSUMED_SECS; its provider table said "the two skills" while three install; the self-clear
+# refusal for a subagent (exit 6) can only fire on variables Claude Code does not set, and nothing said so;
+# the prerequisites named neither Node.js (for npx) nor how to install tmux; and nothing linked the guide.
+#
+# The variable check DERIVES the list from the code (every ${VAR:-…}-style read in the Claude provider's
+# scripts and installers, and every os.environ read in its Python), so a variable added later without a
+# README line fails here. Script-local names and the system's own are listed below, by name.
+#
+#   bash tests/readme_accuracy_test.sh
+set -u
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+README="$REPO/README.md"
+pass=0; fail=0
+red() { printf "  FAIL  %s\n" "$1"; fail=$((fail+1)); }
+grn() { printf "  ok    %s\n" "$1"; pass=$((pass+1)); }
+
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT INT TERM
+echo "every environment variable the code reads is in the README:"
+# (The Python goes to a file first: bash 3.2 mis-parses quotes inside a here-document within $( ).)
+cat > "$T/scan.py" <<'PY'
+import glob, os, re, sys
+repo = sys.argv[1]
+cl = os.path.join(repo, "providers", "claude")
+files = sorted(glob.glob(os.path.join(cl, "scripts", "*.sh"))) + [os.path.join(repo, "install.sh"), os.path.join(cl, "install.sh")]
+# Assigned and read inside one script (not inputs), and the system's own variables.
+LOCAL = {"API_BASE", "EVENTS", "PERSONA", "SELF", "WATCH_PID", "KIJITO_CONNECTED"}
+SYSTEM = {"HOME", "PATH", "PWD", "TMPDIR", "SHELL", "USER"}
+found = {}
+for f in files:
+    for m in re.finditer(r"\$\{([A-Z][A-Z0-9_]*)(?::-|-|:\+|\+|:\?|\?)", open(f).read()):
+        found.setdefault(m.group(1), set()).add(os.path.basename(f))
+for f in glob.glob(os.path.join(cl, "scripts", "*.py")):
+    for m in re.finditer(r"""os\.(?:environ(?:\.get\(|\[)|getenv\()\s*["']([A-Z][A-Z0-9_]*)""", open(f).read()):
+        found.setdefault(m.group(1), set()).add(os.path.basename(f))
+readme = open(os.path.join(repo, "README.md")).read()
+names = sorted(k for k in found if k not in LOCAL | SYSTEM)
+print("COUNT %d" % len(names))
+for k in names:
+    print(("ok    " if "`%s`" % k in readme else "MISS  ") + "%s (read by %s)" % (k, ", ".join(sorted(found[k]))))
+PY
+out=$(python3 "$T/scan.py" "$REPO")
+n=$(sed -n 's/^COUNT //p' <<<"$out")
+[ "${n:-0}" -ge 40 ] && grn "the scan found $n variables (it is not blind)" || red "the scan found only ${n:-0} variables"
+miss=$(grep '^MISS' <<<"$out")
+[ -z "$miss" ] && grn "all $n are named in the README" || while IFS= read -r l; do red "not in the README: ${l#MISS  }"; done <<<"$miss"
+for v in KIJITO_LC_DIR KIJITO_RC_PREFIX KIJITOMON_BIN KIJITO_BASE HEARTBEAT_UNCONSUMED_SECS; do
+  grep -q "^| \`$v\` |" "$README" && grn "$v has a row in the settings table" || red "$v has no row in the settings table"
+done
+
+echo "the rest of what the eval found:"
+grep -q 'the two skills' "$README" && red "the README still says 'the two skills'" || grn "no 'the two skills'"
+grep -q '^| `claude` | bash lifecycle scripts + the three skills' "$README" && grn "the provider table says three skills" || red "the provider table does not say three skills"
+n_sk=$(ls -d "$REPO"/providers/claude/skills/*/ | wc -l | tr -d ' ')
+[ "$n_sk" = 3 ] && grn "and three skills are what the provider ships" || red "the provider ships $n_sk skills"
+GATE=$(awk '/^## Self-clear gate/ { on = 1; next } on && /^## / { exit } on' "$README" | tr '\n' ' ')
+grep -q 'CLAUDE_AGENT_TYPE' <<<"$GATE" && grep -q 'CLAUDE_CODE_AGENT' <<<"$GATE" && grep -q 'does not set either today' <<<"$GATE" \
+  && grn "the self-clear gate says the subagent check only fires on variables Claude Code does not set" || red "the subagent caveat is missing from Self-clear gate"
+grep -q 'CLAUDE_AGENT_TYPE.*CLAUDE_CODE_AGENT' "$REPO/providers/claude/scripts/lifecycle-lib.sh" \
+  && grn "control: those are the two variables lc_is_child reads" || red "control: lc_is_child reads something else now; update the README"
+PRE=$(awk '/^### Before you start/ { on = 1; next } on && /^##/ { exit } on' "$README" | tr '\n' ' ')
+miss=""
+for pat in 'Node\.js' 'npx' 'python3' '`jq`' 'brew install tmux' 'apt install tmux' 'dnf install tmux' 'tmux new'; do
+  grep -q -- "$pat" <<<"$PRE" || miss="$miss [$pat]"
+done
+[ -z "$miss" ] && grn "prerequisites name Node.js (npx), python3, jq, and how to install tmux on each OS" || red "prerequisites missing:$miss"
+head -20 "$README" | grep -qF 'https://kijito.ai/docs/self-clearing' && grn "the self-clearing guide is linked near the top" || red "no link to https://kijito.ai/docs/self-clearing in the first 20 lines"
+
+echo
+echo "passed: $pass   failed: $fail"
+[ "$fail" -eq 0 ]

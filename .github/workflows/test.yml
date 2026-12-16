@@ -66,6 +66,7 @@ jobs:
           bash tests/install_stranger_path_test.sh
           bash tests/persona_flag_test.sh
           bash tests/inbox_start_test.sh
+          bash tests/inbox_start_trust_test.sh
           bash tests/no_operator_endpoints_test.sh
           bash tests/install_rollout_test.sh
           bash tests/install_rollout_test.sh --mutation
@@ -73,6 +74,14 @@ jobs:
           bash tests/skills_prefix_test.sh
           bash tests/recycle_target_test.sh
           bash tests/readme_parity_test.sh
+          bash tests/loop_permissions_test.sh
+          bash tests/pointer_designation_test.sh
+          bash tests/measure_schedule_test.sh
+          bash tests/statusline_keep_test.sh
+          bash tests/install_git_home_test.sh
+          bash tests/pypi_launcher_cwd_test.sh
+          bash tests/install_next_steps_test.sh
+          bash tests/readme_accuracy_test.sh
 
       - name: codex skills deploy
         run: |
@@ -94,6 +103,7 @@ jobs:
           bash tests/remote_control_optin_test.sh
           bash tests/armed_outside_tmux_test.sh
           bash tests/disarm_launcher_pane_test.sh
+          bash tests/arm_session_pane_test.sh
           bash tests/context_window_test.sh
       - name: heartbeat, inbox self-test and status-line suites
         run: |
