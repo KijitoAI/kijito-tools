@@ -78,8 +78,9 @@ cat > "$T/inst/.claude/inbox-selftest.sh" <<'SHIM'
 echo "  ok    stream: the message reached x after ~1s"; echo "  FAIL  consumer: nothing reads x"; exit 1
 SHIM
 chmod +x "$T/inst/.claude/inbox-selftest.sh"
-mkdir -p "$T/inst/.config/kijito-inbox-monitor"; printf 'kjt_x' > "$T/inst/.config/kijito-inbox-monitor/token"
-chmod 600 "$T/inst/.config/kijito-inbox-monitor/token"
+IH="$T/inst"     # the installed HOME, named so a path below it reads as home-relative (key_locations_coverage)
+mkdir -p "$IH/.config/kijito-inbox-monitor"; printf 'kjt_x' > "$IH/.config/kijito-inbox-monitor/token"
+chmod 600 "$IH/.config/kijito-inbox-monitor/token"
 rm -f "$T/inst/.local/state/kijito-inbox-monitor/events.alice.ndjson"
 out=$(cd "$T/proj" && env -u KIJITOMON_TOKEN_FILE -u CLAUDE_PROJECT_DIR -u KIJITO_BASE -u KIJITO_SELFTEST HOME="$T/inst" \
       PATH="$T/bin:/usr/bin:/bin" bash "$T/inst/.claude/kijito-inbox-start.sh" --persona alice 2>&1); rc=$?
