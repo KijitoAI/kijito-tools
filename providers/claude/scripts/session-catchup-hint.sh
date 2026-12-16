@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# SessionStart hook → (1) ALWAYS print a passive catch-up reminder + an EXPLICIT, per-persona
-# WAKE-CAPABLE inbox-arming instruction, (2) ARMED auto-send if this pane is armed.
+# SessionStart hook → (1) ALWAYS print a passive catch-up reminder + an EXPLICIT, per-persona inbox block:
+# the WAKE-CAPABLE arming instruction where a stream exists, or (no stream) that setting the inbox up is the
+# person's one-time step and the loop works without it, (2) ARMED auto-send if this pane is armed.
 #
 # Why the explicit arming block (an unmonitored mailbox is useless):
 # agents fail two ways — they forget to arm, or they arm WRONG. A bare background `tail -F` is
