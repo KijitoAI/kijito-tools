@@ -282,7 +282,9 @@ case "$KC_STATUS" in
     echo "  then start Claude Code, type /mcp, choose kijito and sign in."
     echo "  Or use the Kijito plugin instead:  claude plugin install kijito@anthropic-plugin-directory"
     echo "  For a pane that runs unattended (the self-clear loop), use an API key from https://kijito.ai/account"
-    echo "  (API keys) instead, added as a header, then restart Claude Code:"
+    echo "  (API keys) instead, with all four scopes: memory.read, memory.write, memory.curate and memory.dream"
+    echo "  (the memory pass corrects and fades, so a key without memory.curate fails at the first unattended"
+    echo "  pass). Add it as a header, then restart Claude Code:"
     echo "      claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp --header \"Authorization: Bearer kjt_your_key\""
     echo "  To switch from one to the other later, first: claude mcp remove kijito --scope user"
     echo "  No Kijito account yet? https://kijito.ai/signup" ;;

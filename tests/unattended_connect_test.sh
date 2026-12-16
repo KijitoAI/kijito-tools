@@ -10,7 +10,7 @@
 # of settings.json (whether that value reaches a .mcp.json ${VAR} is not in Claude Code's docs). A stranger who
 # followed the installer and then the guide got "MCP server kijito already exists". And no text said which
 # scopes a key needs: a read+write key passes setup and fails at the first unattended memory pass, which
-# corrects and fades (memory.curate).
+# corrects and fades (memory.curate). The four scopes are Kijito's DEFAULT_CONNECTOR_SCOPES.
 #
 #   bash tests/unattended_connect_test.sh
 set -u
@@ -64,6 +64,19 @@ for f in readme pathb; do
   grep -qE 'env`? block of `?~/\.claude/settings\.json' <<<"$t" && red "[$f] still puts the key in the settings.json env block (not documented to reach \${VAR})" \
     || grn "[$f] the key is not put in the settings.json env block"
 done
+echo "the scopes a key for the loop needs:"
+# Kijito's DEFAULT_CONNECTOR_SCOPES (core/capabilities.py): read, write, curate (correct + fade), dream. The memory
+# pass corrects and fades, so a key without memory.curate fails at the first unattended pass, hours in.
+for f in readme pathb install hook-person hook-agent; do
+  t=$(flat < "$T/$f.txt")
+  miss=""; for sc in memory.read memory.write memory.curate memory.dream; do grep -qF "$sc" <<<"$t" || miss="$miss $sc"; done
+  [ -z "$miss" ] && grn "[$f] names the four scopes" || red "[$f] missing scopes:$miss"
+  grep -qE 'corrects and fades' <<<"$t" && grep -qE 'without `?memory\.curate`? (fails|gets through setup and fails)' <<<"$t" \
+    && grn "[$f] says why memory.curate matters (the memory pass corrects and fades)" || red "[$f] no reason for memory.curate"
+done
+grep -qF 'memory.curate' <<<"$(awk '/^### Before you start/ { on = 1; next } on && /^###/ { exit } on' "$REPO/README.md")" \
+  && grn "[readme] Before you start says a loop key needs the four scopes" || red "[readme] Before you start says nothing about scopes"
+
 # Controls: what the alternatives say is true of the code.
 grep -qF '_kjt_file="${KIJITO_API_TOKEN_FILE:-$HOME/.claude/.kijito_api_token}"' "$REPO/providers/claude/scripts/claude-armed.sh" \
   && grep -qF 'export KIJITO_API_TOKEN="$_kjt_ftok"' "$REPO/providers/claude/scripts/claude-armed.sh" \

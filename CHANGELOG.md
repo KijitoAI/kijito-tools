@@ -40,6 +40,11 @@
   and the key file `claude-armed.sh` exports are named as alternatives, each with what it needs; the
   settings.json env block is no longer suggested (Claude Code's docs do not say it reaches `${VAR}`).
   `tests/unattended_connect_test.sh` (new, in CI).
+- **The scopes an API key for the loop needs.** Wherever a text tells someone to create a key (README, the
+  `kijito-start` skill, the installer, the connector-check hook) it now names all four: `memory.read`,
+  `memory.write`, `memory.curate` and `memory.dream` (Kijito's default connector scopes), and says why
+  `memory.curate` matters: the memory pass corrects and fades, so a key without it gets through setup and
+  fails at the first unattended pass (third cold eval, stall 2). Checked in `tests/unattended_connect_test.sh`.
 
 ## 0.2.27
 

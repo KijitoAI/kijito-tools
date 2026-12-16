@@ -100,7 +100,8 @@ Verified organizations); in Claude Code, this repo's session catch-up hook does 
   (`tmux new -s work`) and launch the armed session inside it: `claude-armed.sh` refuses to start
   outside a tmux pane.
 - A Kijito account, for memory: sign up at https://kijito.ai/signup. API keys (for panes that run
-  unattended) are on your account page, https://kijito.ai/account, under API keys.
+  unattended) are on your account page, https://kijito.ai/account, under API keys; a key for the self-clear
+  loop needs all four scopes (`memory.read`, `memory.write`, `memory.curate`, `memory.dream`; see step 2).
 
 ### 1. Install the toolkit
 
@@ -134,7 +135,10 @@ There are two ways in; use one:
   Kijito plugin, `claude plugin install kijito@anthropic-plugin-directory`, then `/mcp` to sign in (see
   [the plugin](#claude-app-chat--cowork-plugin)).
 - **A pane that runs unattended (the self-clear loop): an API key.** Nobody is there to sign in again.
-  Create a key on https://kijito.ai/account (API keys), add it as a header, and restart Claude Code:
+  Create a key on https://kijito.ai/account (API keys) and tick all four scopes the loop needs:
+  `memory.read`, `memory.write`, `memory.curate` and `memory.dream`. The memory pass corrects and fades
+  memories, so a key without `memory.curate` gets through setup and fails at the first unattended pass.
+  Add the key as a header, and restart Claude Code:
 
   ```bash
   claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp --header "Authorization: Bearer kjt_your_key"

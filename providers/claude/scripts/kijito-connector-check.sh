@@ -110,14 +110,16 @@ For a session you sit at, sign in:
   $KC_CMD
 (or, for the Kijito plugin instead: $KC_PLUGIN)
 then restart Claude Code, type /mcp, choose kijito, sign in, and type: set up Kijito
-For a pane that runs unattended, an API key from https://kijito.ai/account (API keys), as a header:
+For a pane that runs unattended, an API key from https://kijito.ai/account (API keys) with all four scopes,
+memory.read, memory.write, memory.curate and memory.dream (the memory pass corrects and fades, so a key
+without memory.curate fails at the first unattended pass), added as a header:
   $KC_KEY_CMD
 then restart Claude Code and type: set up Kijito
 No Kijito account yet: https://kijito.ai/signup"
 # Factual statements, not orders: text phrased as out-of-band commands reads like an injection to a careful
 # agent (the hook documentation advises facts). What the person needs, and where it may not have reached
 # them, is stated; the agent decides.
-agent="[kijito-tools connector check] No Kijito MCP server is configured for Claude Code on this machine (checked: user and project MCP settings, enabled plugins, claude.ai connectors). Without one there are no kijito_* tools, so the Kijito catch-up steps above cannot run in this session. The way to connect for a session someone sits at: \`$KC_CMD\` in a terminal, then a restart of Claude Code, /mcp, kijito, sign in, then the request: set up Kijito (no account yet: https://kijito.ai/signup). For a pane that runs unattended, the way is an API key from https://kijito.ai/account added as a header instead: \`$KC_KEY_CMD\`, then a restart. Both commands were shown to the person as a hook message at session start; not every client shows hook messages, so the person may only learn it from your first reply. If kijito_* tools are present after all, this note does not apply."
+agent="[kijito-tools connector check] No Kijito MCP server is configured for Claude Code on this machine (checked: user and project MCP settings, enabled plugins, claude.ai connectors). Without one there are no kijito_* tools, so the Kijito catch-up steps above cannot run in this session. The way to connect for a session someone sits at: \`$KC_CMD\` in a terminal, then a restart of Claude Code, /mcp, kijito, sign in, then the request: set up Kijito (no account yet: https://kijito.ai/signup). For a pane that runs unattended, the way is an API key from https://kijito.ai/account with all four scopes (memory.read, memory.write, memory.curate, memory.dream; the memory pass corrects and fades, so a key without memory.curate fails at the first unattended pass), added as a header instead: \`$KC_KEY_CMD\`, then a restart. Both commands were shown to the person as a hook message at session start; not every client shows hook messages, so the person may only learn it from your first reply. If kijito_* tools are present after all, this note does not apply."
 
 if [ "$src" = startup ]; then
   jq -n --arg p "$person" --arg a "$agent" \
