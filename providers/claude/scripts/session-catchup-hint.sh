@@ -474,27 +474,9 @@ No background Bash? The Monitor tool CAPS EVERY WATCH AT 30 MINUTES; re-arm it w
 ARMHOW
 }
 
-if [ -n "$_stream_known" ] && [ -n "$_armed" ] && [ -n "$_win_orphans" ]; then
-cat <<EOF
-
-[INBOX WAKE — only OLD tails on your stream; they may be leaked orphans] Tailing $_events: pid(s) $_armed.$_stale_note
-The waiter (Bash, run_in_background=true; re-arm it after each wake):
-  python3 -I $_wait_cmd --persona $(_shq "$_persona") --events $(_shq "$_events")
-$_prod
-EOF
-elif [ -n "$_stream_known" ] && [ -n "$_armed" ]; then
-cat <<EOF
-
-[INBOX WAKE — your inbox is ALREADY WATCHED; arm nothing, ask for nothing] A live consumer already tails
-$_events (pid(s): $_armed): your own waiter from before a /clear or /compact, or another session
-of persona "$_persona". A second consumer double-fires every event, so arm no other waiter or Monitor.
-Do NOT ask the human to approve one or tell them alerts are off; say the inbox is watched (being unable
-to inspect that process is no reason to arm another). If the consumer
-is not yours, peek when needed: kijito_hive_inbox(persona="$_persona", unread_only=true, mark_read=false).
-If your OWN task list shows more than one inbox consumer, TaskStop all but one; never \`pkill -f …events…\`.$_stale_note
-$_prod
-EOF
-elif [ -n "$_nostream" ]; then
+# NO STREAM COMES FIRST: with no stream file the catch-up's line 2 says no inbox is set up, so a tail waiting on
+# that missing file must not turn this block into "already watched" (both say: arm nothing).
+if [ -n "$_nostream" ]; then
 # The marker named a persona, and no inbox stream for it exists here: typically the inbox add-on is not
 # installed, or it is installed with no supervisor and nobody has started it. (This branch once shared the
 # no-marker text, so a folder WITH a marker was told it had none and was shown a <persona> placeholder.)
@@ -523,6 +505,26 @@ person runs it, never you, in their own terminal or after ! in this session; its
   $_start_cmd --persona $(_shq "$_persona")
 Unattended, write "inbox not set up" in your report. Either way, peek at your mail at your own boundaries
 with kijito_hive_inbox(persona="$_persona", unread_only=true, mark_read=false), and carry on with the work.
+$_prod
+EOF
+elif [ -n "$_stream_known" ] && [ -n "$_armed" ] && [ -n "$_win_orphans" ]; then
+cat <<EOF
+
+[INBOX WAKE — only OLD tails on your stream; they may be leaked orphans] Tailing $_events: pid(s) $_armed.$_stale_note
+The waiter (Bash, run_in_background=true; re-arm it after each wake):
+  python3 -I $_wait_cmd --persona $(_shq "$_persona") --events $(_shq "$_events")
+$_prod
+EOF
+elif [ -n "$_stream_known" ] && [ -n "$_armed" ]; then
+cat <<EOF
+
+[INBOX WAKE — your inbox is ALREADY WATCHED; arm nothing, ask for nothing] A live consumer already tails
+$_events (pid(s): $_armed): your own waiter from before a /clear or /compact, or another session
+of persona "$_persona". A second consumer double-fires every event, so arm no other waiter or Monitor.
+Do NOT ask the human to approve one or tell them alerts are off; say the inbox is watched (being unable
+to inspect that process is no reason to arm another). If the consumer
+is not yours, peek when needed: kijito_hive_inbox(persona="$_persona", unread_only=true, mark_read=false).
+If your OWN task list shows more than one inbox consumer, TaskStop all but one; never \`pkill -f …events…\`.$_stale_note
 $_prod
 EOF
 elif [ -n "$_stream_known" ]; then

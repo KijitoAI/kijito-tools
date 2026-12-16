@@ -241,6 +241,12 @@ check_hook() {
   if grep -qiE "do not skip|first action|do this before|do NOT skip" <<<"$out"; then
     red "$label: the hint still reads as orders: $(grep -oiE '[^.]*(do not skip|first action|do this before)[^.]*' <<<"$out" | head -1)"; bad=1
   else grn "$label: the hint is phrased as information, not orders"; fi
+  # A tail left waiting on the missing stream does not make the inbox "watched": with no stream, the catch-up's
+  # line 2 and the INBOX WAKE block both say no inbox is set up (and both say arm nothing).
+  out="$(HOOK_PATH="$NOSYSD" FAKE_PRODUCER=0 FAKE_ARMED=1 run_hook "$hook" "$h" "$proj")"
+  if grep -q "no inbox here yet" <<<"$out" && grep -q "No inbox is set up here" <<<"$out" && ! grep -q "ALREADY WATCHED" <<<"$out"; then
+    grn "$label: no stream, a tail waiting on it anyway → still 'no inbox here', never 'already watched'"
+  else red "$label: no stream with a waiting tail: $(grep -E 'INBOX WAKE|^2\)' <<<"$out")"; bad=1; fi
   rm -rf "$h"
 
   # ---- S: A STALE STREAM FILE IS NOT A RUNNING PRODUCER -------------------------------------
