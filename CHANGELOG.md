@@ -24,6 +24,11 @@
   fades) and `kijito_remember_batch` for writing several memories at once, and `kijito-start` names
   `kijito_get_batch`. `kijito_dream` runs with the key's `memory.dream` scope, the fourth of the four the guide
   asks for.
+- **The installer no longer offers auto mode as an equal way out.** Run without `--allow-loop`, its self-clear
+  section said "or run the pane in auto mode" with no caveat (fourth cold eval, stall 5). It now says what the
+  README says: auto mode is not enough on its own, because after 3 blocks in a row or 20 in total it pauses and
+  Claude Code resumes prompting. Both with and without `--allow-loop` it recommends, for a pane meant to run for
+  days, the allow list together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`.
 
 ## 0.2.28
 

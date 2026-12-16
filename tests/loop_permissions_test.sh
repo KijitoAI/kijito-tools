@@ -350,7 +350,7 @@ jq '.permissions = {allow: ["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"], den
 inst >/dev/null
 jq -e '.permissions.allow == ["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"] and .permissions.deny == ["Bash(rm *)"]' "$H/.claude/settings.json" >/dev/null \
   && grn "a plain re-install leaves the user's own rules exactly as they were" || red "plain re-install changed permissions: $(jq -c .permissions "$H/.claude/settings.json")"
-out=$(inst --allow-loop); rc=$?
+out=$(inst --allow-loop); rc=$?; out_allow=$out
 want=$(jq -c '["Bash(npm test)", "Bash(~/.claude/myctx.sh *)"] + (.allow - ["Bash(~/.claude/myctx.sh *)"])' "$RULES")
 got=$(jq -c '.permissions.allow' "$H/.claude/settings.json")
 [ "$rc" = 0 ] && [ "$got" = "$want" ] && grn "--allow-loop appends exactly the list after the user's rules (order kept, nothing doubled)" \
@@ -370,8 +370,22 @@ grep -q 'apply to EVERY Claude Code session on this machine, not only to armed p
   && grn "--allow-loop says once: the rules apply to every session, and kijito_persona also allows retire, merge and rename" \
   || red "--allow-loop output lacks the every-session / kijito_persona note: $out"
 out=$(inst)
-grep -q -- '--allow-loop' <<<"$out" && grep -q 'permission-mode auto' <<<"$out" \
-  && grn "a plain install says the loop needs its commands allowed, and the two ways" || red "plain install output does not name --allow-loop: $out"
+# The installer's own lines wrap, so read them as one text. Auto mode is offered only with its fallback (the
+# fourth cold eval, stall 5: "or run the pane in auto mode: …" offered it as an equal way out, with no caveat).
+flat=$(tr '\n' ' ' <<<"$out" | tr -s ' ')
+if grep -q -- '--allow-loop' <<<"$out" \
+   && grep -qF 'Auto mode (~/.claude/claude-armed.sh --permission-mode auto) is not enough on its own' <<<"$flat" \
+   && grep -qF 'if its classifier blocks an action 3 times in a row or 20 times in total, auto mode pauses and Claude Code resumes prompting' <<<"$flat" \
+   && ! grep -qF 'or run the pane in auto mode:' <<<"$out"; then
+  grn "a plain install says the loop needs its commands allowed (--allow-loop), and auto mode only with its fallback to prompts"
+else red "plain install output (--allow-loop, auto mode's fallback): $out"; fi
+for o in plain allow; do
+  if [ "$o" = plain ]; then f=$flat; else f=$(tr '\n' ' ' <<<"$out_allow" | tr -s ' '); fi
+  grep -qF 'For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or "denyInsteadOfPrompting": true under permissions in ~/.claude/settings.json' <<<"$f" \
+    && grep -qF 'anything not allowed is then refused instead of waited on' <<<"$f" \
+    && grn "$o install: for a days-long pane, the allow list with dontAsk or denyInsteadOfPrompting" \
+    || red "$o install: no dontAsk / denyInsteadOfPrompting recommendation: $f"
+done
 
 H2="$T/h2"; mkdir -p "$H2/.claude"; printf '{"permissions": {"allow": "Bash(npm test)"}}\n' > "$H2/.claude/settings.json"
 before=$(cat "$H2/.claude/settings.json")

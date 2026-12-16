@@ -413,13 +413,22 @@ echo "Connect unattended panes with an API key, not the sign-in (https://kijito.
 # ⛔ AND THE LOOP'S OWN COMMANDS MUST NOT WAIT ON A PROMPT. After every /clear the pane runs the catch-up
 # skill, the inbox waiter, myctx, the memory pass and self-clear by itself; in Claude Code's default mode
 # each one stops on an approval nobody is there to give, and the heartbeat never answers a prompt.
+# ⛔ AUTO MODE IS NOT AN EQUAL WAY OUT. Its classifier falls back to prompting after 3 blocks in a row or 20 in
+# total (Claude Code's permission-modes docs, not configurable), so on its own it can still leave an unattended
+# pane waiting on a menu. This line used to offer it beside --allow-loop with no caveat (the fourth cold eval,
+# stall 5); it now says what the README says, and recommends what keeps a days-long pane from waiting at all.
 if [ "$ALLOW_LOOP" = 1 ]; then
   echo "The loop's own commands are allowed (--allow-loop, above), so an unattended pane does not stop on them."
 else
   echo "The loop also needs its own commands allowed, or the first permission prompt after a /clear stops"
   echo "the pane: run the installer again with --allow-loop (it adds exactly the rules the README lists under"
-  echo "\"Unattended panes\"), or run the pane in auto mode: ~/.claude/claude-armed.sh --permission-mode auto"
+  echo "\"Unattended panes\"). Auto mode (~/.claude/claude-armed.sh --permission-mode auto) is not enough on its"
+  echo "own: if its classifier blocks an action 3 times in a row or 20 times in total, auto mode pauses and"
+  echo "Claude Code resumes prompting."
 fi
+echo "For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or"
+echo "\"denyInsteadOfPrompting\": true under permissions in ~/.claude/settings.json (Claude Code 2.1.319 or"
+echo "later): anything not allowed is then refused instead of waited on."
 
 # ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
 # ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and
