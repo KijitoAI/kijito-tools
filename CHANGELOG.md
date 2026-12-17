@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.30
 
 - **The README no longer frames Manual as Claude Code's default and auto mode as an opt-in.** Claude Code's
   permission-modes docs make auto mode the built-in starting mode of interactive terminal sessions on recent
