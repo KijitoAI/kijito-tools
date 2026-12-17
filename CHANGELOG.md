@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`kijito_guide` is on the loop's allow list.** The Kijito server's own MCP instructions point an agent to
+  `kijito_guide(topic=...)` (a tool's full parameters, the `setup` and `start` topics), and `kijito-recall` names
+  it, so an armed pane may call it and would meet a permission menu (the fifth cold eval's UNVERIFIED item,
+  verified by river: a listed MCP tool, read-only, no REST twin). `--allow-loop` and the README's list now name it
+  under all three connections: 18 tools, 69 rules (was 17 and 66). `tests/loop_permissions_test.sh` part E now
+  reads `kijito-recall` among the loop's texts and checks the rule and the README's reason.
 - **`denyInsteadOfPrompting` is recommended per launch, not in user settings.** The installer and the README put
   it under `permissions` in `~/.claude/settings.json`, with no word that every Claude Code session on the machine
   reads that file (fifth cold eval, stall 2): in each of them a call that would have prompted is then denied, and

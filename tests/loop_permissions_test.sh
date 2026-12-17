@@ -484,6 +484,7 @@ src = {
     "snippet": rd(cl + "/CLAUDE.md.snippet"),
     "kijito-start": rd(cl + "/skills/kijito-start/SKILL.md"),
     "kijito-qa-memory": rd(cl + "/skills/kijito-qa-memory/SKILL.md"),
+    "kijito-recall": rd(cl + "/skills/kijito-recall/SKILL.md"),
     "hook(no stream)": rd(out_dir + "/hook-nostream.txt"),
     "hook(stream, no producer)": rd(out_dir + "/hook-stream.txt"),
     "hook(stream, producer up)": rd(out_dir + "/hook-stream-up.txt"),
@@ -557,7 +558,7 @@ python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" > "$T/out/e.txt"; 
 while IFS= read -r l; do echo "  $l"; done < "$T/out/e.txt"
 pass=$((pass + $(grep -c '^ok ' "$T/out/e.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/e.txt")))
 [ "$rc" = 0 ] || [ "$(grep -c '^FAIL ' "$T/out/e.txt")" -gt 0 ] || red "the MCP check exited $rc with no FAIL line"
-for t in kijito_dream kijito_remember_batch kijito_get_batch; do
+for t in kijito_dream kijito_remember_batch kijito_get_batch kijito_guide; do
   miss=""
   for p in mcp__kijito__ mcp__plugin_kijito_kijito__ mcp__claude_ai_Kijito_ai__; do
     jq -e --arg r "$p$t" '.allow | index($r) != null' "$RULES" >/dev/null || miss="$miss $p$t"
@@ -569,6 +570,15 @@ python3 - "$REPO/README.md" <<'PY' && grn "the README says kijito_dream is there
 import sys
 s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
 sys.exit(0 if "`kijito_dream` is there because the Kijito server's own instructions" in s and "`memory.dream`" in s else 1)
+PY
+# kijito_guide (the fifth cold eval's UNVERIFIED item, verified by river): the Kijito server's MCP instructions
+# point an agent to kijito_guide(topic=...) and kijito-recall names it, so an armed pane may call it. Read-only.
+python3 - "$REPO/README.md" <<'PY' && grn "the README says why kijito_guide is allowed (the server's own instructions; kijito-recall; read-only)" \
+  || red "the README does not say why kijito_guide is allowed"
+import sys
+s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
+sys.exit(0 if "`kijito_guide` is there for the same reason as `kijito_dream`: the Kijito server's own instructions point an agent to it" in s
+         and "It only reads the guide." in s else 1)
 PY
 # Controls: the check must fail for a new mention with no rule, for a wildcard, and for a prefix rule.
 out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'TEXT:then run `kijito_goals(persona="<P>")`'); rc=$?

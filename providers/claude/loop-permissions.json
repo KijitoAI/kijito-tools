@@ -1,5 +1,5 @@
 {
-  "_comment": "The permission rules the self-clear loop itself needs after every /clear. install.sh --allow-loop merges exactly these into permissions.allow of ~/.claude/settings.json, and never writes any without that flag. The MCP rules name each Kijito tool the loop's skills, SessionStart hook and CLAUDE.md snippet name, once under each of the three usual connections; never a wildcard, so kijito_admin, kijito_api_key, kijito_configure, kijito_unlock, kijito_theme and any tool the loop does not name still ask. README 'Unattended panes: permissions' shows the same list and the command each rule is for; tests/loop_permissions_test.sh keeps the three in step and derives the tool names from the loop's text.",
+  "_comment": "The permission rules the self-clear loop itself needs after every /clear. install.sh --allow-loop merges exactly these into permissions.allow of ~/.claude/settings.json, and never writes any without that flag. The MCP rules name each Kijito tool the loop's skills, SessionStart hook and CLAUDE.md snippet name (and kijito_guide, which the Kijito server's own instructions point to), once under each of the three usual connections; never a wildcard, so kijito_admin, kijito_api_key, kijito_configure, kijito_unlock, kijito_theme and any tool the loop does not name still ask. README 'Unattended panes: permissions' shows the same list and the command each rule is for; tests/loop_permissions_test.sh keeps the three in step and derives the tool names from the loop's text.",
   "allow": [
     "Bash(~/.claude/myctx.sh *)",
     "Bash(~/.claude/kijito-qa-pass.sh *)",
@@ -22,6 +22,7 @@
     "mcp__kijito__kijito_fade",
     "mcp__kijito__kijito_get",
     "mcp__kijito__kijito_get_batch",
+    "mcp__kijito__kijito_guide",
     "mcp__kijito__kijito_hive_claim",
     "mcp__kijito__kijito_hive_inbox",
     "mcp__kijito__kijito_hive_release",
@@ -39,6 +40,7 @@
     "mcp__plugin_kijito_kijito__kijito_fade",
     "mcp__plugin_kijito_kijito__kijito_get",
     "mcp__plugin_kijito_kijito__kijito_get_batch",
+    "mcp__plugin_kijito_kijito__kijito_guide",
     "mcp__plugin_kijito_kijito__kijito_hive_claim",
     "mcp__plugin_kijito_kijito__kijito_hive_inbox",
     "mcp__plugin_kijito_kijito__kijito_hive_release",
@@ -56,6 +58,7 @@
     "mcp__claude_ai_Kijito_ai__kijito_fade",
     "mcp__claude_ai_Kijito_ai__kijito_get",
     "mcp__claude_ai_Kijito_ai__kijito_get_batch",
+    "mcp__claude_ai_Kijito_ai__kijito_guide",
     "mcp__claude_ai_Kijito_ai__kijito_hive_claim",
     "mcp__claude_ai_Kijito_ai__kijito_hive_inbox",
     "mcp__claude_ai_Kijito_ai__kijito_hive_release",
