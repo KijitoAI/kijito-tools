@@ -360,14 +360,17 @@ has no time limit, and the exit is what wakes the session. The agent re-arms it 
 inbox, so mail that arrives in between is in that read. A source-DOWN alert that recovers within
 `--grace` seconds (default 600) wakes nobody; `--grace 0` wakes on every alert. Exit `2` means no stream, or,
 when it knows the persona, a stream that no running producer covers, by the process table, as the self-test
-asks (so nothing is collecting the persona's mail; with a supervisor the line names its restart command as your call,
+asks, and that has not been written for 30 minutes (so nothing is collecting the persona's mail; with a supervisor the line names its restart command as your call,
 and with none it says that starting one is your step; either way the agent does not re-arm until it runs), and
-`4` means another waiter already watches the stream.
+`4` means another waiter already watches the stream. Every producer kijito-tools starts writes a heartbeat into its
+stream at least every 15 minutes, so a stream written in the last 30 is waited on as usual even when the process
+table shows no producer: a sandbox or a container can hide it.
 
 Three hops, and the verdict names the one that broke: **producer** (a producer runs *and covers this
-persona*, not a sibling's: asked of the process table, never of the stream file, which outlives a producer
-that stopped; only where the process table cannot be read does a stream written in the last 10 minutes
-count, and the line says so) · **stream** (the message actually lands in this persona's event file) ·
+persona*, not a sibling's: asked of the process table, never of the stream file alone, which outlives a producer
+that stopped; it fails when no producer is visible and the stream has not been written for 30 minutes, and where
+no producer is visible, or the process table cannot be read, beside a stream written in the last 30 minutes, it
+prints `??` and says the process table could not confirm the producer) · **stream** (the message actually lands in this persona's event file) ·
 **consumer** (something wake-capable is attached and would be re-invoked).
 
 Exit codes are the answer: `0` WORKING · `1` NOT WORKING / PARTIAL · `2` COULD NOT MEASURE (no

@@ -226,24 +226,32 @@ printf '%s\n' "kijito inbox self-test [persona=$PERSONA]"
 # existence, so a stream left behind when a hand-started producer stopped at a logout or reboot read "ok producer:
 # covers <persona>" while nothing wrote it. Ask the process table instead, as kijito-inbox-start.sh does
 # (kijito_producer_covers: a running producer whose argv names this persona, this stream, or --all-personas).
-# Only where the process table cannot be read at all (2) does the file decide, and then only a stream written in
-# the last 10 minutes, and the line says so.
+# ⛔ AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (plan E review 1, H1). A pgrep that runs but cannot see the
+# producer (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container) answers 1 ("none") exactly as a
+# dead producer does. So the hop FAILS only on positive evidence of death: no producer visible (1) or no process
+# table at all (2), AND a stream not written for KIJITO_PRODUCER_QUIET_MIN (30) minutes; every producer this package
+# starts writes a heartbeat at least every 15 (kijito_stream_recent says where). No producer visible beside a fresh
+# stream: `??`, saying the process table could not confirm it, and the send (hop 2) is what proves it either way.
 producer_ok=0
-_cov=1
+_cov=1; _recent=0
 if [ -n "$EVENTS" ] && [ -e "$EVENTS" ]; then
   _cov=0; kijito_producer_covers "$PERSONA" "$EVENTS" || _cov=$?   # `|| rc=$?`: this script runs under set -e
+  kijito_stream_recent "$EVENTS" && _recent=1
 fi
 if [ "$_cov" = 0 ]; then
   producer_ok=1
   printf '  ok    producer: covers %s (stream: %s)\n' "$PERSONA" "$EVENTS"
-elif [ "$_cov" = 2 ] && [ -n "$(find "$EVENTS" -mmin -10 2>/dev/null)" ]; then
+elif [ "$_recent" = 1 ] && [ "$_cov" = 2 ]; then
   producer_ok=1
-  printf '  ??    producer: could NOT list processes on this host; the stream was written in the last 10 min, so assuming a producer covers %s (stream: %s)\n' "$PERSONA" "$EVENTS"
+  printf '  ??    producer: could NOT list processes on this host; the stream was written in the last %s min, so assuming a producer covers %s (stream: %s)\n' "$KIJITO_PRODUCER_QUIET_MIN" "$PERSONA" "$EVENTS"
+elif [ "$_recent" = 1 ]; then
+  producer_ok=1
+  printf '  ??    producer: the process table could not confirm a producer for %s: none is visible to this process, but the stream was written in the last %s min (a sandbox or container that hides other processes, or a producer that has just stopped; stream: %s)\n' "$PERSONA" "$KIJITO_PRODUCER_QUIET_MIN" "$EVENTS"
 elif [ -n "$EVENTS" ] && [ -e "$EVENTS" ]; then
   if [ "$_cov" = 2 ]; then
-    printf '  FAIL  producer: could NOT list processes on this host, and the stream for %s has not been written in 10 min (%s)\n' "$PERSONA" "$EVENTS"
+    printf '  FAIL  producer: could NOT list processes on this host, and the stream for %s has not been written in %s min (%s)\n' "$PERSONA" "$KIJITO_PRODUCER_QUIET_MIN" "$EVENTS"
   else
-    printf '  FAIL  producer: the stream for %s exists (%s), but no running producer covers %s, so nothing writes it\n' "$PERSONA" "$EVENTS" "$PERSONA"
+    printf '  FAIL  producer: the stream for %s exists (%s), but no running producer covers %s and the stream has not been written in %s min, so nothing writes it\n' "$PERSONA" "$EVENTS" "$PERSONA" "$KIJITO_PRODUCER_QUIET_MIN"
   fi
 else
   # Only the DIAGNOSIS depends on the process probe; the hop already failed (no stream). A host where

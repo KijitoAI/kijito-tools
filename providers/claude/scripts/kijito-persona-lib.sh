@@ -202,6 +202,21 @@ kijito_supervised_down_step() {
   printf '%s' "Restarting it is the person's call: if someone is attending, tell them the one command ($(kijito_restart_hint "${1:-systemd}" "$p")), or run it if they approve the prompt; unattended, write \"inbox producer down\" in your report and do not run it (the loop's allow list leaves it to prompt on purpose). Either way, peek at your mail at your own boundaries with kijito_hive_inbox(persona=\"$p\", unread_only=true, mark_read=false), and carry on."
 }
 
+# kijito_stream_recent <stream-path> -> 0 the stream file was written in the last KIJITO_PRODUCER_QUIET_MIN minutes,
+# 1 it was not (or does not exist). THE SECOND HALF OF "NOTHING WRITES THIS STREAM": an empty answer from
+# kijito_producer_covers (1) is not proof of a dead producer wherever this process cannot see the producer's process
+# (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container with the stream bind-mounted from the
+# host); review 1 of plan E (2026-12-17, H1) found the waiter then refusing a healthy inbox. Every producer this
+# package starts or documents writes a heartbeat into its stream: the systemd unit every 900 s
+# (kijito-inbox-monitor@.service.template), the launchd job and kijito-inbox-start.sh every 120 s
+# (com.kijito.inbox-monitor.plist.template, kijito-inbox-start.sh), so a live one touches the file at least every
+# 15 minutes. 30 = twice the slowest. The waiter (kijito-inbox-wait.py, PRODUCER_QUIET_SECONDS) and the self-test's
+# producer hop refuse only when BOTH say so: no producer visible AND a stream quiet past this.
+KIJITO_PRODUCER_QUIET_MIN=30
+kijito_stream_recent() {
+  [ -n "${1:-}" ] && [ -e "$1" ] && [ -n "$(find "$1" -mmin "-${KIJITO_PRODUCER_QUIET_MIN}" 2>/dev/null)" ]
+}
+
 # kijito_producer_covers <persona> [stream-path] -> 0 a RUNNING producer covers this persona, 1 none does,
 # 2 COULD NOT MEASURE. Evidence comes only from a live process's own argv - any one of: the resolved stream
 # path verbatim (systemd's --events-file), `--persona <p>` as a whole argument (a per-persona unit), or

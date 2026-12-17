@@ -106,6 +106,10 @@ rm -f "$T/proj/.kijito_persona"
 # 4b. A STREAM NOBODY WRITES (the fifth cold eval, 2026-12-16, stall 5): the persona's stream exists, but no running
 #     producer covers the persona (a producer started by hand stops at logout or reboot). The waiter used to wait on
 #     it without a word (to --max-wait, or forever). Now: exit 2, the "inbox not running" text, the person's step.
+#     ⛔ Only for a QUIET stream (plan E review 1, H1): an empty process table is not a dead producer (a sandbox can
+#     hide it), so the waiter refuses only when the stream has also not been written for 30 minutes. These cases
+#     age the stream to 2020; the blind-process-table cases below keep it fresh.
+touch -t 202001010000 "$H/.kijito-monitor/tester.jsonl"
 s=$(date +%s); out=$(w --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 5); rc=$?; e=$(( $(date +%s) - s ))
 if [ "$rc" = 2 ] && [ "$e" -le 3 ] && grep -q "INBOX NOT RUNNING" <<<"$out" && grep -q 'write "inbox not running" in your report' <<<"$out" \
    && grep -q "the person runs ~/.claude/kijito-inbox-start.sh --persona tester" <<<"$out" && grep -q "do not re-arm this waiter" <<<"$out"; then
@@ -132,6 +136,26 @@ out=$(w --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 1
 stop_producers
 out=$(w --events "$H/.kijito-monitor/tester.jsonl" --max-wait 1); rc=$?
 [ "$rc" = 3 ] && grn "--events with no persona: nothing to check against, it waits as before" || red "--events alone: rc=$rc $out"
+# A BLIND process table (H1): a pgrep that runs and sees nothing (exit 1), what a PID namespace or Claude Code's Linux
+# Bash sandbox gives, while a producer writes the stream. A fresh stream -> it waits (as at 0.2.29); a quiet one -> 2.
+mkdir -p "$T/shim-blind"; cp "$SH/"* "$T/shim-blind/"; printf '#!/usr/bin/env bash\nexit 1\n' > "$T/shim-blind/pgrep"; chmod +x "$T/shim-blind/pgrep"
+wb() { env HOME="$H" PATH="$T/shim-blind:$PATH" CLAUDE_PROJECT_DIR="$T/proj" python3 -I "$WAIT" "$@"; }
+printf '%s\n' "$HB" >> "$H/.kijito-monitor/tester.jsonl"
+out=$(wb --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 2); rc=$?
+[ "$rc" = 3 ] && grep -q TIMEOUT <<<"$out" && ! grep -q "NOT RUNNING" <<<"$out" \
+  && grn "a blind process table beside a fresh stream: it waits (exit 3 at --max-wait), no 'inbox not running'" || red "blind pgrep, fresh stream: rc=$rc $out"
+aged() { python3 -c 'import os,sys,time; t=time.time()-int(sys.argv[1])*60; os.utime(sys.argv[2],(t,t))' "$1" "$2"; }
+aged 29 "$H/.kijito-monitor/tester.jsonl"
+out=$(wb --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 1); rc=$?
+[ "$rc" = 3 ] && grn "blind, the stream written 29 min ago: still waits" || red "blind, 29 min: rc=$rc $out"
+aged 31 "$H/.kijito-monitor/tester.jsonl"
+out=$(wb --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 5); rc=$?
+[ "$rc" = 2 ] && grep -q "INBOX NOT RUNNING" <<<"$out" && grep -q "has not been written for 30 min" <<<"$out" \
+  && grn "blind, the stream quiet for 31 min: exit 2 'inbox not running', saying the stream is quiet" || red "blind, 31 min: rc=$rc $out"
+# The waiter's figure and the lib's are one rule.
+_lib_min=$(bash -c '. "$1"; printf %s "$KIJITO_PRODUCER_QUIET_MIN"' _ "$LIB")
+_py_min=$(python3 -I -c 'import sys, runpy; m = runpy.run_path(sys.argv[1]); print(m["PRODUCER_QUIET_SECONDS"] // 60)' "$WAIT")
+[ -n "$_lib_min" ] && [ "$_lib_min" = "$_py_min" ] && grn "the waiter's quiet threshold equals the lib's ($_lib_min min)" || red "threshold drift: lib=$_lib_min waiter=$_py_min"
 
 # 5. bad arguments -> 1, never the NO STREAM code
 out=$(w --grace -1 2>&1); rc=$?

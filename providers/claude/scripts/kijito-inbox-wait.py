@@ -29,8 +29,10 @@ this waiter as the stream's consumer.
 EXIT CODES (each one prints a single first line that says what happened):
   0  a wake-worthy event arrived; the first line is the event (truncated)
   1  the waiter could not keep watching (tail missing or exited, bad arguments)
-  2  NO STREAM, or INBOX NOT RUNNING (the stream exists, but no running producer covers the persona;
-     checked when the persona is known): nothing is writing this persona's events, so nothing could
+  2  NO STREAM, or INBOX NOT RUNNING (the stream exists, no running producer covers the persona, and
+     the stream has not been written for 30 minutes; checked when the persona is known. A producer the
+     process table does not show, beside a stream written within 30 minutes, is waited on as usual:
+     a sandbox or container can hide it): nothing is writing this persona's events, so nothing could
      ever wake you. With a supervisor installed the line names its restart command as the person's
      call (attended, tell them or run it with their approval; unattended, "inbox producer down" in
      your report); with none, starting a producer is the person's step (kijito-inbox-start.sh), never
@@ -222,6 +224,21 @@ def _not_running_advice(persona):
     return advice
 
 
+# How long a stream may go unwritten before "no producer in the process table" counts as no producer at all. Every
+# producer this package starts writes a heartbeat (the slowest, the systemd unit, every 900 s), so a live one touches
+# its stream at least every 15 minutes; 30 = twice that. The same figure as KIJITO_PRODUCER_QUIET_MIN in
+# kijito-persona-lib.sh (tests/inbox_wait_test.sh holds them equal).
+PRODUCER_QUIET_SECONDS = 30 * 60
+
+
+def _stream_recent(stream):
+    """True when the stream file was written in the last PRODUCER_QUIET_SECONDS (or the clock says the future)."""
+    try:
+        return time.time() - os.stat(stream).st_mtime < PRODUCER_QUIET_SECONDS
+    except OSError:
+        return False
+
+
 def _is_wake(line):
     try:
         ev = json.loads(line)
@@ -330,9 +347,16 @@ def main(argv=None):
     # self-test do (kijito_producer_covers): no running producer covers this persona -> exit 2, the same contract as
     # NO STREAM. Only when the persona is known (passed, or the stream was resolved from it): with --events alone
     # this waiter cannot tell whose stream it is. 2 = the process table could not be read: wait as before.
-    if persona and _lib_rc("kijito_producer_covers", persona, stream) == 1:
-        _say("kijito-inbox-wait: INBOX NOT RUNNING (%s) - the stream exists, but no running producer writes it for %r, "
-             "so nothing could ever wake you. %s" % (stream, persona, _not_running_advice(persona)))
+    # ⛔ AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (plan E review 1, H1): a pgrep that runs but cannot see the
+    # producer (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container with the stream bind-mounted
+    # from the host) answers 1 too, and this waiter then told a healthy pane "inbox not running" every cycle. So it
+    # refuses only when the stream is ALSO quiet: not written for PRODUCER_QUIET_SECONDS, past two of the slowest
+    # heartbeat any producer this package starts writes (kijito_stream_recent in kijito-persona-lib.sh says which).
+    # A fresh stream with no producer in sight: wait as before, with no claim either way.
+    if persona and _lib_rc("kijito_producer_covers", persona, stream) == 1 and not _stream_recent(stream):
+        _say("kijito-inbox-wait: INBOX NOT RUNNING (%s) - the stream exists, but no running producer writes it for %r "
+             "(none in the process table, and the stream has not been written for %d min), so nothing could ever wake "
+             "you. %s" % (stream, persona, PRODUCER_QUIET_SECONDS // 60, _not_running_advice(persona)))
         return EXIT_NO_STREAM
 
     lock, holder = _take_lock(stream)
