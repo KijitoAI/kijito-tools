@@ -305,16 +305,15 @@ case "$KC_STATUS" in
     echo "  For a session you sit at, sign in. Run:"
     echo "      claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp"
     echo "  then start Claude Code, type /mcp, choose kijito and sign in."
-    # The plugin's routes are Claude Code's documented ones (the fifth cold eval, stall 4): added on claude.ai it
-    # reaches Claude Code by account sync, as kijito@synced; from the shell it comes from this repository's own
-    # marketplace (.claude-plugin/marketplace.json names it kijito-tools). anthropic-plugin-directory is a
-    # marketplace name Claude Code reserves, and installing against it is documented nowhere.
-    echo "  Or use the Kijito plugin instead: add Kijito on claude.ai (Customize > Plugins); it downloads to Claude"
-    echo "  Code, as kijito@synced, the next time you start it signed in with that claude.ai account, and loads after"
-    echo "  /reload-plugins there or at the start after. Or from here:"
-    echo "      claude plugin marketplace add KijitoAI/kijito-tools"
-    echo "      claude plugin install kijito@kijito-tools"
-    echo "  then start a new session (or run /reload-plugins in an open one), type /mcp and sign in."
+    # The plugin: Kijito is listed in Anthropic's plugin directory, which Claude Code has built in
+    # (`claude plugin marketplace list` shows anthropic-plugin-directory with the source "Built in (Anthropic
+    # Directory)"; that is why the name is reserved for anyone else), so the install needs no marketplace added
+    # first. Turned on at claude.ai instead, it reaches Claude Code by account sync, as kijito@synced.
+    echo "  Or use the Kijito plugin instead, from Anthropic's plugin directory (built into Claude Code):"
+    echo "      claude plugin install kijito@anthropic-plugin-directory"
+    echo "  (or /plugin install kijito@anthropic-plugin-directory in a session), then start a new session or run"
+    echo "  /reload-plugins in an open one, then /mcp to sign in. Turned on at claude.ai (Customize > Plugins), it"
+    echo "  syncs into Claude Code as kijito@synced when you start Claude Code signed in with that account."
     echo "  For a pane that runs unattended (the self-clear loop), use an API key from https://kijito.ai/account"
     echo "  (API keys) instead, with all four scopes: memory.read, memory.write, memory.curate and memory.dream"
     echo "  (the memory pass corrects and fades, so a key without memory.curate fails at the first unattended"

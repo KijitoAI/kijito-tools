@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **The plugin installs from Anthropic's plugin directory again: `claude plugin install
+  kijito@anthropic-plugin-directory`.** 0.2.30 replaced that command, believing the marketplace name was reserved
+  and could not be installed from. It is reserved because Claude Code has that directory built in:
+  `claude plugin marketplace list` shows `anthropic-plugin-directory` with the source "Built in (Anthropic
+  Directory)", and `claude plugin list --available` lists `kijito@anthropic-plugin-directory`, so the install
+  works for any Claude Code user with no marketplace to add. The README (the plugin section and the connect
+  step), the installer, the connector check and `kijito-start` now lead with it (or
+  `/plugin install kijito@anthropic-plugin-directory` in a session), then a new session or `/reload-plugins` in an
+  open one, then `/mcp` to sign in. Turning Kijito on at claude.ai (Customize > Plugins), which syncs into Claude
+  Code as `kijito@synced`, comes second. This repository's own marketplace (`kijito@kijito-tools`) stays only in
+  the README's plugin section, as a fallback. `tests/connector_check_test.sh` pins the new text in all four
+  places, the absence of the "reserved / not installable" sentences, and the printed command's arguments as a
+  stand-in `claude` receives them.
+
 ## 0.2.30
 
 - **The README no longer frames Manual as Claude Code's default and auto mode as an opt-in.** Claude Code's
