@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The installer never writes a settings backup over an earlier one.** The backup was named
+  `settings.json.bak.<YYYYmmddHHMMSS>`, so two runs in the same second (the install, then `--allow-loop`) left
+  one backup, holding the file after the first run, and the original was gone (fifth cold eval, "Docs vs code").
+  The name is now claimed with noclobber, and a name already taken gets `.1`, `.2`, ... after it.
+  `tests/install_mode_test.sh` runs the installer twice in one second (a `date` that always answers the same
+  second) and requires the original among the backups.
+
 ## 0.2.29
 
 - **An armed pane is told when its measured context passes the recycle target.** Measuring was the agent's

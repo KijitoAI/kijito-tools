@@ -149,10 +149,24 @@ PREV_MODE="$(_mode_of "$SET_REAL")"
 # Back up only a PRE-EXISTING file. Backing up a fresh install would leave a `settings.json.bak.<ts>`
 # containing `{}` — pure noise that makes the backup directory harder to read at the moment it
 # matters, and implies a prior config that never existed.
+# ⛔ NEVER OVER AN EARLIER BACKUP. The name is to the second, so two runs in the same second (the installer and then
+# --allow-loop, or a script) wrote the second backup over the first, and the original file was gone: the one left
+# held the file after the first run (the fifth cold eval, 2026-12-16). So the name is claimed with noclobber, and a
+# taken name gets .1, .2, ... after it. The new file is made 0600 BEFORE the copy goes in (a backup of a secret is
+# still a secret).
 BAK=""
 if [ "$FRESH" = 0 ]; then
-  BAK="$SET_REAL.bak.$(date +%Y%m%d%H%M%S)"
-  cp "$SET_REAL" "$BAK"; chmod 0600 "$BAK"   # a backup of a secret is still a secret
+  _bak_ts=$(date +%Y%m%d%H%M%S); BAK="$SET_REAL.bak.$_bak_ts"; _bak_n=0
+  until ( set -C; : > "$BAK" ) 2>/dev/null; do
+    _bak_n=$((_bak_n + 1))
+    if [ "$_bak_n" -gt 999 ]; then
+      echo "✗ could not create a new backup of $SET_REAL next to it (every name up to $SET_REAL.bak.$_bak_ts.999 is taken, or the directory is not writable); nothing was changed." >&2
+      exit 1
+    fi
+    BAK="$SET_REAL.bak.$_bak_ts.$_bak_n"
+  done
+  chmod 0600 "$BAK"
+  cat "$SET_REAL" > "$BAK"
 fi
 # One SessionStart group, two commands: the catch-up hint, and the connector check, which says so (to the
 # person and to the agent) when no Kijito MCP server is configured, and prints nothing otherwise.
