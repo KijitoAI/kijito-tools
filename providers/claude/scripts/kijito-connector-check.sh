@@ -29,11 +29,10 @@
 set -u
 
 KC_CMD='claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp'
-# The Kijito plugin from the shell: this repository's own marketplace (its .claude-plugin/marketplace.json is named
-# kijito-tools). On claude.ai it is added under Customize > Plugins and reaches Claude Code by account sync. Never
-# kijito@anthropic-plugin-directory: Claude Code reserves that marketplace name and documents no install against it
-# (the fifth cold eval, stall 4).
-KC_PLUGIN='claude plugin marketplace add KijitoAI/kijito-tools && claude plugin install kijito@kijito-tools'
+# The Kijito plugin from the shell: Anthropic's plugin directory is built into Claude Code (it is the
+# anthropic-plugin-directory marketplace, source "Built in (Anthropic Directory)"), so no marketplace is added
+# first. Turned on at claude.ai under Customize > Plugins, it reaches Claude Code by account sync as kijito@synced.
+KC_PLUGIN='claude plugin install kijito@anthropic-plugin-directory'
 # A pane that runs unattended connects with an API key added as a header, never the sign-in: nobody is there
 # to sign in again (the self-clearing guide's step 1, in the form Claude Code's MCP docs give).
 KC_KEY_CMD='claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp --header "Authorization: Bearer kjt_your_key"'
@@ -112,8 +111,8 @@ kc_found "${CLAUDE_PROJECT_DIR:-}" "$cwd" "$PWD" >/dev/null && exit 0
 person="Kijito is not connected to Claude Code here, so memory cannot start. To connect, run one of these in a terminal.
 For a session you sit at, sign in:
   $KC_CMD
-(or, for the Kijito plugin instead: add Kijito on claude.ai under Customize > Plugins, which reaches Claude
-Code when it starts signed in with that account; or run: $KC_PLUGIN)
+(or, for the Kijito plugin instead: $KC_PLUGIN, then a new session or /reload-plugins
+in an open one; turned on at claude.ai under Customize > Plugins, it syncs into Claude Code as kijito@synced)
 then restart Claude Code, type /mcp, choose kijito, sign in, and type: set up Kijito
 For a pane that runs unattended, an API key from https://kijito.ai/account (API keys) with all four scopes,
 memory.read, memory.write, memory.curate and memory.dream (the memory pass corrects and fades, so a key

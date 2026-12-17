@@ -102,10 +102,12 @@ out=$( (cd "$P" && env -u KIJITO_API_TOKEN -u CLAUDE_CONFIG_DIR HOME="$H" bash "
 [ "$rc" = 0 ] && grn "the install succeeds" || red "install exited $rc"
 grep -qxF "      $CMD" <<<"$out" && grn "it prints the exact connect command on its own line" || red "no connect command: $(grep -i 'connect' <<<"$out" | head -3)"
 grep -q 'type /mcp, choose kijito and sign in' <<<"$out" && grn "then /mcp → sign in" || red "no /mcp sign-in step"
-grep -qxF '      claude plugin marketplace add KijitoAI/kijito-tools' <<<"$out" && grep -qxF '      claude plugin install kijito@kijito-tools' <<<"$out" \
-  && grep -qF 'add Kijito on claude.ai (Customize > Plugins)' <<<"$out" && grep -qF '/reload-plugins' <<<"$out" \
-  && grn "and names the plugin's documented routes: claude.ai (account sync), or this repo's marketplace from the shell, then a new session or /reload-plugins" \
-  || red "no documented plugin route: $(grep -n 'plugin' <<<"$out")"
+grep -qxF '      claude plugin install kijito@anthropic-plugin-directory' <<<"$out" \
+  && grep -qF '/plugin install kijito@anthropic-plugin-directory in a session' <<<"$out" \
+  && grep -qF 'start a new session or run' <<<"$out" && grep -qF '/reload-plugins in an open one, then /mcp to sign in' <<<"$out" \
+  && grep -qF 'Turned on at claude.ai (Customize > Plugins)' <<<"$out" && grep -qF 'kijito@synced' <<<"$out" \
+  && grn "and names the plugin route: the built-in directory install (shell or /plugin), a new session or /reload-plugins, /mcp; claude.ai sync second" \
+  || red "no plugin route: $(grep -n 'plugin' <<<"$out")"
 INSTALL_OUT=$out
 grep -qF 'https://kijito.ai/signup' <<<"$out" && grep -qF 'https://kijito.ai/account' <<<"$out" && grn "and where to get an account and keys" || red "no signup/account links"
 last=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
@@ -127,38 +129,47 @@ grep -q '✓ Kijito is configured for Claude Code' <<<"$out" && ! grep -qF "$CMD
 last=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
 [[ "$last" == *"what did I tell you to remember?"* ]] && grn "and still ends at the payoff" || red "last line: '$last'"
 
-echo "the plugin's install command is one Claude Code documents (the fifth cold eval, stall 4):"
-# kijito@anthropic-plugin-directory named a marketplace Claude Code reserves and documents no install against. The
-# routes now: the claude.ai plugins page (account sync, kijito@synced), or this repository's own marketplace, whose
-# name the install id must carry: <plugin name>@<marketplace name>, both read from .claude-plugin/marketplace.json.
-want_id=$(jq -r '"\(.plugins[] | select(.name == "kijito") | .name)@\(.name)"' "$REPO/.claude-plugin/marketplace.json")
-[ "$want_id" = kijito@kijito-tools ] && grn "the marketplace file gives the install id kijito@kijito-tools" || red "install id from marketplace.json: '$want_id'"
+echo "the plugin installs from Anthropic's plugin directory, which Claude Code has built in:"
+# `claude plugin marketplace list` shows anthropic-plugin-directory with the source "Built in (Anthropic
+# Directory)" (that is why the name is reserved for anyone else), and `claude plugin list --available` lists
+# kijito@anthropic-plugin-directory, so the install needs no marketplace added first. The plugin's name is the
+# one .claude-plugin/marketplace.json gives.
+name=$(jq -r '.plugins[] | select(.name == "kijito") | .name' "$REPO/.claude-plugin/marketplace.json")
+want_id="$name@anthropic-plugin-directory"
+[ "$want_id" = kijito@anthropic-plugin-directory ] && grn "the install id is kijito@anthropic-plugin-directory (plugin name from marketplace.json)" || red "install id: '$want_id'"
 read -r H P <<<"$(fresh)"
 sm=$(hook "$H" "$P" startup | jq -r '.systemMessage // empty')
-grep -qF "claude plugin marketplace add KijitoAI/kijito-tools && claude plugin install $want_id" <<<"$sm" \
-  && grep -qF 'add Kijito on claude.ai under Customize > Plugins' <<<"$sm" \
-  && grn "the hook's message to the person names both routes" || red "hook plugin route: $sm"
+grep -qF "for the Kijito plugin instead: claude plugin install $want_id, then a new session or /reload-plugins" <<<"$sm" \
+  && grep -qF 'turned on at claude.ai under Customize > Plugins, it syncs into Claude Code as kijito@synced' <<<"$sm" \
+  && grn "the hook's message to the person leads with the directory install, then names the claude.ai sync" || red "hook plugin route: $sm"
+# No shipped text may call the directory's name unusable: that belief replaced the one command that works.
 for f in "$REPO/README.md" "$REPO/providers/claude/install.sh" "$KC" "$REPO/providers/claude/skills/kijito-start/SKILL.md"; do
-  n=$(grep -c 'plugin install kijito@anthropic-plugin-directory' "$f")
-  [ "$n" = 0 ] && grn "$(basename "$f"): no 'claude plugin install kijito@anthropic-plugin-directory'" || red "$(basename "$f"): still names it ($n)"
+  n=$(grep -ciE 'reserves that marketplace|documents no install|against it is documented|not installable' "$f")
+  [ "$n" = 0 ] && grn "$(basename "$f"): no sentence calling anthropic-plugin-directory reserved or not installable" || red "$(basename "$f"): still says so ($n)"
+  grep -qF "plugin install $want_id" "$f" && grn "$(basename "$f"): names 'plugin install $want_id'" || red "$(basename "$f"): no directory install"
 done
-python3 - "$REPO/README.md" "$want_id" <<'PY' && grn "README: the plugin from claude.ai (kijito@synced) or the repo marketplace, then a new session or /reload-plugins (both places)" \
-  || red "README plugin routes incomplete"
+python3 - "$REPO/README.md" "$want_id" <<'PY' && grn "README: the directory install leads (shell and /plugin), then a new session or /reload-plugins and /mcp; the claude.ai sync (kijito@synced) after it (both places)" \
+  || red "README plugin routes incomplete or out of order"
 import sys
 s = " ".join(open(sys.argv[1]).read().split())
 plug = s.split("## Claude app (chat / Cowork) plugin", 1)[1].split("## Install", 1)[0]
 conn = s.split("### 2. Connect Kijito to Claude Code", 1)[1].split("To switch from one way", 1)[0]
-need = ["`kijito@synced`", "`claude plugin marketplace add KijitoAI/kijito-tools`", "`claude plugin install %s`" % sys.argv[2], "`/reload-plugins`"]
-miss = [(w, n) for w, t in (("plugin section", plug), ("connect step", conn)) for n in need if n not in t]
-if miss: print(miss, file=sys.stderr); sys.exit(1)
+need = ["`claude plugin install %s`" % sys.argv[2], "`/plugin install %s`" % sys.argv[2], "`/reload-plugins`", "`/mcp`", "`kijito@synced`"]
+bad = []
+for where, t in (("plugin section", plug), ("connect step", conn)):
+    miss = [n for n in need if n not in t]
+    bad += [(where, n) for n in miss]
+    if not miss and t.index(need[0]) > t.index("`kijito@synced`"):
+        bad.append((where, "the directory install does not lead"))
+if bad: print(bad, file=sys.stderr); sys.exit(1)
 PY
-# The shell route, as far as a stand-in claude allows: the two commands as the installer prints them reach claude
+# The shell route, as far as a stand-in claude allows: the plugin command as the installer prints it reaches claude
 # with exactly these arguments (nothing is installed; no real claude runs).
 mkdir -p "$T/fc"; printf '#!/usr/bin/env bash\nprintf "%%s|" "$@" >> "%s/fc/argv"; echo >> "%s/fc/argv"\n' "$T" "$T" > "$T/fc/claude"; chmod +x "$T/fc/claude"
 : > "$T/fc/argv"
-grep -E '^      claude plugin (marketplace add|install) ' <<<"$INSTALL_OUT" | while IFS= read -r c; do PATH="$T/fc:$PATH" bash -c "$c"; done
-[ "$(cat "$T/fc/argv")" = "plugin|marketplace|add|KijitoAI/kijito-tools|
-plugin|install|kijito@kijito-tools|" ] && grn "the two printed commands reach a stand-in claude as: plugin marketplace add KijitoAI/kijito-tools; plugin install kijito@kijito-tools" \
+grep -E '^      claude plugin ' <<<"$INSTALL_OUT" | while IFS= read -r c; do PATH="$T/fc:$PATH" bash -c "$c"; done
+[ "$(cat "$T/fc/argv")" = "plugin|install|kijito@anthropic-plugin-directory|" ] \
+  && grn "the printed plugin command reaches a stand-in claude as: plugin install kijito@anthropic-plugin-directory (and is the only one)" \
   || red "stand-in claude argv: $(cat "$T/fc/argv")"
 
 echo
