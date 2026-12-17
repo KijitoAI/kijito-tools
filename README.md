@@ -538,11 +538,22 @@ interactive menu`). **So the loop needs one of these, or the first prompt after 
   blocks an action 3 times in a row or 20 times in total, auto mode pauses and Claude Code resumes
   prompting. So on its own auto mode can still leave an unattended pane waiting on an answer.
 
-**For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk` or
-`"denyInsteadOfPrompting": true` under `permissions`.** Either one refuses what is not allowed instead of
-asking, so nothing can wait on a prompt and the loop runs because the list allows it (without the list,
-they refuse the loop's own commands too). `denyInsteadOfPrompting` (Claude Code 2.1.319 or later, in your
-user settings) also works alongside auto mode: what auto mode would fall back to asking about is refused.
+**For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk`, or
+with `"denyInsteadOfPrompting": true` passed for that launch only:**
+
+```bash
+~/.claude/claude-armed.sh --settings '{"permissions":{"denyInsteadOfPrompting":true}}'
+```
+
+Either one refuses what is not allowed instead of asking, so nothing can wait on a prompt and the loop runs
+because the list allows it (without the list, they refuse the loop's own commands too).
+`denyInsteadOfPrompting` needs Claude Code 2.1.319 or later, and Claude Code takes it from user or managed
+settings or from `--settings`; `claude-armed.sh` passes its arguments to `claude`, so the armed pane alone gets
+it. It also works alongside auto mode: what auto mode would fall back to asking about is refused. Under
+`permissions` in `~/.claude/settings.json` it would apply to every Claude Code session you run on this machine,
+not only armed panes: in each of them a call that would have prompted is denied instead, and Claude Code leaves
+out `AskUserQuestion`, `EnterPlanMode` and `ExitPlanMode`
+([settings reference](https://code.claude.com/docs/en/settings-reference#permissions-denyinsteadofprompting)).
 Avoid `bypassPermissions` outside an isolated machine. `claude-armed.sh` passes its arguments to
 `claude`, so any `--permission-mode` works there. Read Claude Code's permission documentation before you
 widen anything.

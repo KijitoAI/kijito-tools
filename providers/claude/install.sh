@@ -440,9 +440,17 @@ else
   echo "own: if its classifier blocks an action 3 times in a row or 20 times in total, auto mode pauses and"
   echo "Claude Code resumes prompting."
 fi
-echo "For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or"
-echo "\"denyInsteadOfPrompting\": true under permissions in ~/.claude/settings.json (Claude Code 2.1.319 or"
-echo "later): anything not allowed is then refused instead of waited on."
+# ⛔ denyInsteadOfPrompting PER LAUNCH, NOT IN USER SETTINGS (the fifth cold eval, stall 2). This line used to put it
+# under permissions in ~/.claude/settings.json, which every Claude Code session on the machine reads: each of them
+# then has a call that would have prompted denied instead, and goes without AskUserQuestion and the plan-mode tools
+# (settings-reference, permissions.denyInsteadOfPrompting). Claude Code also accepts it from --settings, and
+# claude-armed.sh passes its arguments to claude, so the armed pane alone can have it.
+echo "For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or with"
+echo "\"denyInsteadOfPrompting\": true (Claude Code 2.1.319 or later) passed for that launch only:"
+echo "    ~/.claude/claude-armed.sh --settings '{\"permissions\":{\"denyInsteadOfPrompting\":true}}'"
+echo "Either way anything not allowed is then refused instead of waited on. Under permissions in"
+echo "~/.claude/settings.json it would apply to every Claude Code session you run on this machine: in each, a call"
+echo "that would have prompted is denied instead, and AskUserQuestion and the plan-mode tools are left out."
 # ⛔ THE LOOP'S RULES ARE NOT THE WORK'S (the fourth cold eval, stall 1). With only --allow-loop, a default-mode
 # pane stops on the first edit or test run of its task after a /clear, and under dontAsk or
 # denyInsteadOfPrompting every one of them is refused. Say so here, where the person chooses the setup.

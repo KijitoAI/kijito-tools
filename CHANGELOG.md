@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`denyInsteadOfPrompting` is recommended per launch, not in user settings.** The installer and the README put
+  it under `permissions` in `~/.claude/settings.json`, with no word that every Claude Code session on the machine
+  reads that file (fifth cold eval, stall 2): in each of them a call that would have prompted is then denied, and
+  `AskUserQuestion` and the plan-mode tools are left out. Claude Code also takes the key from `--settings`, and
+  `claude-armed.sh` passes its arguments on, so both now recommend
+  `~/.claude/claude-armed.sh --settings '{"permissions":{"denyInsteadOfPrompting":true}}'` and say what the
+  user-settings form does. `tests/loop_permissions_test.sh` part D pins the installer's and the README's text and
+  checks that the command reaches `claude` with the JSON intact after the launcher adds `--session-id`.
 - **A stream nobody writes no longer passes the self-test's producer hop, and the waiter says so.** The hop
   printed "ok producer: covers <persona>" whenever the stream file existed, and a waiter armed on that file
   waited without a word (fifth cold eval, stall 5). `inbox-selftest.sh` now asks the process table
