@@ -226,7 +226,7 @@ printf '%s\n' "kijito inbox self-test [persona=$PERSONA]"
 # existence, so a stream left behind when a hand-started producer stopped at a logout or reboot read "ok producer:
 # covers <persona>" while nothing wrote it. Ask the process table instead, as kijito-inbox-start.sh does
 # (kijito_producer_covers: a running producer whose argv names this persona, this stream, or --all-personas).
-# ⛔ AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (plan E review 1, H1). A pgrep that runs but cannot see the
+# ⛔ AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (a review, 2026-12-17). A pgrep that runs but cannot see the
 # producer (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container) answers 1 ("none") exactly as a
 # dead producer does. So the hop FAILS only on positive evidence of death: no producer visible (1) or no process
 # table at all (2), AND a stream not written for KIJITO_PRODUCER_QUIET_MIN (30) minutes; every producer this package

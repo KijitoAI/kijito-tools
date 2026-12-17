@@ -51,7 +51,7 @@ mkdir -p "$T/home/.claude/projects/p"
 printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":140000,"cache_creation_input_tokens":9000}}}\n' > "$T/tr150.jsonl"
 printf '{"type":"user","message":{"content":"hi"}}\n' > "$T/tr0.jsonl"
 # 220200 tokens: 55% of a 400k auto-compact window, 22% of 1M; 240000 tokens: 60% of 400k (a 1M model on `auto`:
-# Claude Code's auto-compact window is 400K and compaction runs at about 367K; model-config docs; plan E review 1, M1).
+# Claude Code's auto-compact window is 400K and compaction runs at about 367K; model-config docs; a review, 2026-12-17).
 printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":219200,"cache_creation_input_tokens":0}}}\n' > "$T/tr220.jsonl"
 printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":239000,"cache_creation_input_tokens":0}}}\n' > "$T/tr240.jsonl"
 printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":249000,"cache_creation_input_tokens":0}}}\n' > "$T/tr250.jsonl"
@@ -103,7 +103,7 @@ run e2e400 "$T/in/s16.json" --model opus
 printf '{"session_id":"s18","version":"2.1.340","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":220200,"used_percentage":55},"transcript_path":"$T/tr220.jsonl"}' \
   | bash "$SD/statusline-context.sh" > /dev/null 2>&1
 run e2e400-55 "$T/in/s18.json" --model opus
-# One crossing, with a render whose used_percentage is null in the middle (plan E review 1, N1): 60% of 400k (the
+# One crossing, with a render whose used_percentage is null in the middle (a review, 2026-12-17): 60% of 400k (the
 # line), then null at 250,000 (the window must be kept: 62%, same crossing), then 63% at 252,000. One line, not two.
 sl19() { printf '{"session_id":"s19","version":"2.1.340","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":%s,"used_percentage":%s},"transcript_path":"%s"}' "\$1" "\$2" "\$3" | bash "$SD/statusline-context.sh" > /dev/null 2>&1; }
 sl19 240000 60 "$T/tr240.jsonl"; run null1 "$T/in/s19.json" --model opus

@@ -125,8 +125,8 @@ skill="$REPO/providers/claude/skills/kijito-start/SKILL.md"
   && grep -qF "\`${lib_cmd/<P>/<name>}\`" "$README" && ! grep -q 'systemctl --user restart kijito-inbox-monitor' "$skill" "$README" \
   && grn "kijito-start and the README name the lib's systemd command ($lib_cmd), never 'systemctl --user restart'" \
   || red "the systemd restart command differs from the lib's ('$lib_cmd'): $(grep -n 'systemctl --user' "$skill" "$README" | cut -c1-120)"
-# The troubleshooting entry for "inbox producer down" says what the hook and the waiter tell an armed pane (plan E
-# review 1, N4; the site list's item 16): it does not ask, it counts as unattended unless the person types to it.
+# The troubleshooting entry for "inbox producer down" says what the hook and the waiter tell an armed pane (a review,
+# 2026-12-17; the site list's item 16): it does not ask, it counts as unattended unless the person types to it.
 note=$(bash -c '. "$1"; kijito_armed_unattended_note' _ "$REPO/providers/claude/scripts/kijito-persona-lib.sh")
 TS=$(awk '/^- \*\*The agent reports `inbox producer down`/ { on = 1 } on && /^- \*\*/ && !/inbox producer down/ { exit } on' "$README" | tr '\n' ' ' | tr -s ' ')
 [ -n "$note" ] && grep -qF 'On an armed pane the agent does not ask: it counts as unattended unless you type to it.' <<<"$TS" \

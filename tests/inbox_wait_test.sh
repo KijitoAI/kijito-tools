@@ -106,7 +106,7 @@ rm -f "$T/proj/.kijito_persona"
 # 4b. A STREAM NOBODY WRITES (the fifth cold eval, 2026-12-16, stall 5): the persona's stream exists, but no running
 #     producer covers the persona (a producer started by hand stops at logout or reboot). The waiter used to wait on
 #     it without a word (to --max-wait, or forever). Now: exit 2, the "inbox not running" text, the person's step.
-#     ⛔ Only for a QUIET stream (plan E review 1, H1): an empty process table is not a dead producer (a sandbox can
+#     ⛔ Only for a QUIET stream (a review, 2026-12-17): an empty process table is not a dead producer (a sandbox can
 #     hide it), so the waiter refuses only when the stream has also not been written for 30 minutes. These cases
 #     age the stream to 2020; the blind-process-table cases below keep it fresh.
 touch -t 202001010000 "$H/.kijito-monitor/tester.jsonl"

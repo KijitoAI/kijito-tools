@@ -61,7 +61,7 @@ echo "a 1M model on auto: a 400K auto-compact window, as Claude Code's docs give
 # 60% target (600K) lay past the compaction: at 367K the status line read 37% and the hint never spoke. Since
 # Claude Code 2.1.336 used_percentage is total_input_tokens as a share of the auto-compact window, so the window
 # it implies is the auto-compact window, and every figure is a share of that one.
-# ⚠️ THE AUTO-COMPACT WINDOW IS NOT WHERE CLAUDE CODE COMPACTS (plan E review 1, M1). On `auto` the window is 400K
+# ⚠️ THE AUTO-COMPACT WINDOW IS NOT WHERE CLAUDE CODE COMPACTS (a review, 2026-12-17). On `auto` the window is 400K
 # and "compaction runs at about 367K tokens" (model-config docs), so a docs-faithful feed sends
 # total_input_tokens * 100 / 400000: 55 at 220,200 and 60 at 240,000. Those are the fixtures here; the texts call
 # the window the auto-compact window and say Claude Code compacts a little before it.
@@ -98,7 +98,7 @@ out=$(feed s400 1000000 20000 ',"used_percentage":5' ',"version":"2.1.340"')
 [[ "$out" == *"/400k ("*"· 1m max"* ]] && [ "$(sed -n 2p "$LC/ctx-window.s400")" = 400000 ] \
   && grn "after a compaction (5%, too coarse to work out a window) the session keeps its 400k window" || red "after a compaction: '$out' record '$(cat "$LC/ctx-window.s400")'"
 # A used_percentage that is null (the docs: it "may be `null` early in the session"; after /compact the usage reads
-# null or zeros until the next API call) or missing, on a 2.1.336+ feed, keeps the kept window (plan E review 1, N1).
+# null or zeros until the next API call) or missing, on a 2.1.336+ feed, keeps the kept window (a review, 2026-12-17).
 ledger s400 30000
 out=$(feed s400 1000000 0 ',"used_percentage":null' ',"version":"2.1.340"')
 [[ "$out" == *"ctx 30k/400k (8%) · 1m max"* ]] && [ "$(sed -n 2p "$LC/ctx-window.s400")" = 400000 ] \
@@ -114,8 +114,8 @@ ledger s400 25000
 out=$(feed s400 1000000 25000 ',"used_percentage":null' ',"version":"2.1.335"')
 [[ "$out" == *"ctx 25k/1m (2%)"* ]] && [ -z "$(sed -n 2p "$LC/ctx-window.s400")" ] \
   && grn "only a feed naming a version before 2.1.336 drops it" || red "v2.1.335 null: '$out' record '$(cat "$LC/ctx-window.s400")'"
-# Near the maximum, a whole-number percentage at 10-20% is too coarse to tell a window from the maximum (plan E review
-# 1, N3): `--autocompact 1M` at 96,000 tokens (9.6%, sent as 10) implied 960,000 and showed "/960k · 1m max".
+# Near the maximum, a whole-number percentage at 10-20% is too coarse to tell a window from the maximum (a review,
+# 2026-12-17): `--autocompact 1M` at 96,000 tokens (9.6%, sent as 10) implied 960,000 and showed "/960k · 1m max".
 ledger sac 96000
 out=$(feed sac 1000000 96000 ',"used_percentage":10' ',"version":"2.1.340"')
 [[ "$out" == *"ctx 96k/1m (10%)" ]] && [ "$(sed -n 2p "$LC/ctx-window.sac")" = 1000000 ] \
@@ -149,7 +149,7 @@ out=$(myctx CLAUDE_CODE_SESSION_ID=snof)
 grep -qF "on Claude Code 2.1.334 or later a 1M model on auto usually has a 400k auto-compact window" <<<"$out" \
   && grep -qF "before 2.1.334, or launched with --autocompact 1M, the window is the 1M maximum" <<<"$out" \
   && ! grep -qF "a 1M model compacts near 400k by default" <<<"$out" && [ "$(grep -o '=' <<<"$out" | grep -c .)" = 1 ] \
-  && grn "the note is true on every version: 400k from 2.1.334 on auto, the maximum before it or with --autocompact 1M (plan E review 1, N2)" \
+  && grn "the note is true on every version: 400k from 2.1.334 on auto, the maximum before it or with --autocompact 1M (a review, 2026-12-17)" \
   || red "the unknown-window note: '$out'"
 ledger sold 220200
 out=$(feed sold 1000000 220200 ',"used_percentage":22' ',"version":"2.1.335"')

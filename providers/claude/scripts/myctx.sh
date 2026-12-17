@@ -45,7 +45,7 @@ f=$(find "$HOME/.claude/projects" -name "$sid.jsonl" 2>/dev/null | head -1)
 # (about 367K), so 60% of the 1M maximum lies past the compaction (the fifth cold eval, stall 1). The status line,
 # recycle-hint.sh and this script then divide by the same window, so self-clear.sh, which logs this figure, logs
 # the one the status line showed. The free figure is what is left IN THAT WINDOW, not before compaction, which
-# comes a little sooner (plan E review 1, M1).
+# comes a little sooner (a review, 2026-12-17).
 win=""; cwin=""; maxw=""
 case "$sid" in *[!A-Za-z0-9_-]*) ;; *)
   rec="${KIJITO_LC_DIR:-$HOME/.claude/.lifecycle}/ctx-window.$sid"
@@ -98,7 +98,7 @@ esac
 
 # A window over 200k that the status line recorded with no auto-compact window (no used_percentage in its feed, or a
 # Claude Code before v2.1.336): the figure is of the maximum, and Claude Code may compact well before it. Say so,
-# truly for every version (plan E review 1, N2): the 400K `auto` window on a 1M model starts at 2.1.334 (model-config:
+# truly for every version (a review, 2026-12-17): the 400K `auto` window on a 1M model starts at 2.1.334 (model-config:
 # "You run a Claude Code version before v2.1.334 | 1M", among other cases that raise it), and a session launched with
 # --autocompact 1M has a 1M window too.
 unknown=""; [ -z "$assumed" ] && [ -z "$cwin" ] && [ "$win" -gt 200000 ] && unknown=1

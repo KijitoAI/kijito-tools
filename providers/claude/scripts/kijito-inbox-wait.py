@@ -163,7 +163,7 @@ def _armed_note():
     3). The SessionStart hook says so on the armed pane's own session; this asks the same question it does
     (lifecycle-lib.sh: the pane, $TMUX for a tmux pane, lc_hook_owns_pane, lc_is_armed), so a headless claude -p in
     the pane gets nothing. Anything it cannot read: nothing (the line stays as it was).
-    Accepted (plan E review 1, N5): a subagent that runs this waiter inside an armed pane also gets the sentence; its
+    Accepted (a review, 2026-12-17): a subagent that runs this waiter inside an armed pane also gets the sentence; its
     Bash cannot be told from its parent's here, and it is true for it too (no one can type to a subagent).
     """
     lc = None
@@ -349,7 +349,7 @@ def main(argv=None):
     # self-test do (kijito_producer_covers): no running producer covers this persona -> exit 2, the same contract as
     # NO STREAM. Only when the persona is known (passed, or the stream was resolved from it): with --events alone
     # this waiter cannot tell whose stream it is. 2 = the process table could not be read: wait as before.
-    # ⛔ AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (plan E review 1, H1): a pgrep that runs but cannot see the
+    # ⛔ AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (a review, 2026-12-17): a pgrep that runs but cannot see the
     # producer (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container with the stream bind-mounted
     # from the host) answers 1 too, and this waiter then told a healthy pane "inbox not running" every cycle. So it
     # refuses only when the stream is ALSO quiet: not written for PRODUCER_QUIET_SECONDS, past two of the slowest

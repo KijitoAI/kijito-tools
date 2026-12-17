@@ -196,8 +196,8 @@ rm -rf "$H" "$SH"
 # 10. A STREAM NOBODY WRITES IS NOT A PRODUCER (the fifth cold eval, 2026-12-16, stall 5). The hop passed on the stream
 #     FILE's existence, so a stream left behind when a hand-started producer stopped at a logout or reboot read
 #     "ok producer: covers <persona>" while nothing wrote it. It now asks the process table, as
-#     kijito-inbox-start.sh does (kijito_producer_covers). AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (plan E
-#     review 1, H1): it fails only when no producer is visible AND the stream has not been written for 30 minutes;
+#     kijito-inbox-start.sh does (kijito_producer_covers). AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (a review,
+#     2026-12-17): it fails only when no producer is visible AND the stream has not been written for 30 minutes;
 #     beside a fresh stream it prints `??` (a sandbox can hide the producer). "Stale" below = an mtime in 2020.
 H="$(mktemp -d)"; mkdir -p "$H/.kijito-monitor"
 printf '{"event": "armed", "persona": "stale", "cursor": 1}\n' > "$H/.kijito-monitor/stale.jsonl"

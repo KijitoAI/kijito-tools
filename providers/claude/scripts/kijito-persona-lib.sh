@@ -206,7 +206,7 @@ kijito_supervised_down_step() {
 # 1 it was not (or does not exist). THE SECOND HALF OF "NOTHING WRITES THIS STREAM": an empty answer from
 # kijito_producer_covers (1) is not proof of a dead producer wherever this process cannot see the producer's process
 # (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container with the stream bind-mounted from the
-# host); review 1 of plan E (2026-12-17, H1) found the waiter then refusing a healthy inbox. Every producer this
+# host); a review of 2026-12-17 found the waiter then refusing a healthy inbox. Every producer this
 # package starts or documents writes a heartbeat into its stream: the systemd unit every 900 s
 # (kijito-inbox-monitor@.service.template), the launchd job and kijito-inbox-start.sh every 120 s
 # (com.kijito.inbox-monitor.plist.template, kijito-inbox-start.sh), so a live one touches the file at least every

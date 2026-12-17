@@ -47,7 +47,7 @@
   when it knows the persona. Both refuse only on positive evidence that nothing writes the stream: no producer
   visible AND a stream not written for 30 minutes (every producer kijito-tools starts writes a heartbeat at least
   every 15), because a process table that cannot see the producer (Claude Code's Linux Bash sandbox, a PID
-  namespace, a container) also answers "none" (review 1, H1). Then the hop fails and the waiter exits 2
+  namespace, a container) also answers "none" (a review, 2026-12-17). Then the hop fails and the waiter exits 2
   (`INBOX NOT RUNNING`) with the person's step: `inbox not running` with no supervisor, the supervisor's restart
   as the person's call with one. No producer visible beside a fresh stream: the waiter waits as before, and the
   hop prints `??` saying the process table could not confirm the producer. Tests: `inbox_selftest_test.sh`,
@@ -70,7 +70,7 @@
   and when `used_percentage` is null or missing), shows `ctx 220k/400k (55%) · 1m max`, and records it on line 2
   of `ctx-window.<session id>` and in `ctx-used.<session id>` (`<used> <auto-compact window> <maximum>`).
   `myctx.sh`, `recycle-hint.sh` and `self-clear.sh`'s log line use the same figure, and call it the auto-compact
-  window, which Claude Code compacts a little before (review 1, M1). Until a window is worked out, and before
+  window, which Claude Code compacts a little before (a review, 2026-12-17). Until a window is worked out, and before
   2.1.336, the figure is of the maximum as before, and `myctx.sh` says so on a window over 200k (a note true on
   every version: before 2.1.334 a 1M model's window is 1M). The
   README's "Unattended panes" says how to give an armed pane the full window for one session
