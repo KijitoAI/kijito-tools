@@ -352,14 +352,17 @@ case "$_pane" in wtmux-*|'') ;; *) [ -n "${TMUX:-}" ] || _pane="" ;; esac   # a 
 # the catch-up prompt into the live conversation. 2 = could not tell: behave as before.
 _own=0; command -v lc_hook_owns_pane >/dev/null 2>&1 && { lc_hook_owns_pane "$_pane"; _own=$?; }
 _armed_here=""; [ -n "$_pane" ] && [ "$_own" != 1 ] && lc_is_armed "$_pane" && _armed_here=1
-# ── A COMPACTION ON AN ARMED PANE IS A MISSED MEASURE. The loop recycles at about 60% of the measured window,
-# well before Claude Code compacts, so a compaction there means the context filled up before the agent
-# measured and self-cleared (the third cold eval, stall 3: the pane then carries on degraded). Say so, once,
-# with what to do; not on startup or /clear, and not on a pane nobody armed.
+# ── A COMPACTION ON AN ARMED PANE: MEASURE, THEN RECYCLE ONLY AT THE TARGET. This used to call every compaction a
+# missed measure ("its context filled up before a measured self-clear"), and it is not (the fifth cold eval, 2026-12-16):
+# Claude Code also compacts a conversation left idle for about an hour once it is past 200K tokens (idleCompaction,
+# on by default), and on a current 1M-window model it compacts near 400K by default, which a Claude Code before
+# v2.1.336 does not report to the status line. And "self-clear at the next clean boundary" disagreed with the
+# snippet's rule (recycle at about 60% or more): right after a compaction myctx.sh reads a few percent. So: say it
+# was compacted, measure now, recycle only at or past the target. Once; not on startup or /clear, not unarmed.
 _compact_line=""
 if [ "$src" = compact ] && [ -n "$_armed_here" ]; then
   _compact_line="
-⚠️ This pane is armed, so the compaction means its context filled up before a measured self-clear. Measure now with ~/.claude/myctx.sh and, at the next clean boundary, run the memory pass (/kijito-qa-memory) and then ~/.claude/self-clear.sh."
+⚠️ This pane is armed and its context was just compacted, which is not always a missed measure: Claude Code also compacts a conversation left idle for about an hour past 200K tokens, and on a 1M-window model it compacts near 400K by default. Measure now with ~/.claude/myctx.sh. At or past the self-clear target (about 60%), run the memory pass (/kijito-qa-memory) and then ~/.claude/self-clear.sh at the next clean boundary; under it, carry on with the work."
 fi
 _mail_line="2) Mail reaches this session only through a wake-capable inbox consumer (INBOX WAKE below); a bare background tail is not one."
 [ -n "$_nostream" ] && _mail_line="2) No inbox is set up here for this persona (INBOX WAKE below): the loop works without one, and setting it up is the person's step."

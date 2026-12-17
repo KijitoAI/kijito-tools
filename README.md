@@ -44,13 +44,26 @@ window in use. The picture is rendered from the script's real output by
 `scripts/render-statusline-svg.py`, and a test fails if the two disagree.
 
 The context figure is green below 60%, yellow from 60% (the recycle target: recycle at the next clean
-stopping point) and red from 70% (past it). The window is the one Claude Code passes the status line
-(`context_window.context_window_size`). The status line also records it for the session, in
-`~/.claude/.lifecycle/ctx-window.<session id>`, because that is where `myctx.sh` reads it: the
-transcript `myctx.sh` reads holds token counts but not the window size. It also records the figure itself,
-`<used tokens> <window>` in `~/.claude/.lifecycle/ctx-used.<session id>`, but only when Claude Code passed it
-the window, so never over an assumed one; the recycle hint (see [Self-clear gate](#self-clear-gate)) reads
-it. Without that record (no
+stopping point) and red from 70% (past it). It is a share of the window Claude Code compacts at, when the
+status line can tell, and of the model's whole window otherwise. Claude Code passes the status line the
+model's window (`context_window.context_window_size`, its maximum) and, since Claude Code 2.1.336,
+`context_window.used_percentage` as a share of the auto-compact window, the point where it compacts (of the
+maximum when auto-compact is off, and of the maximum on earlier versions). No field names that window, so the
+status line works it out, `total_input_tokens * 100 / used_percentage`, and shows both:
+`ctx 220k/400k (55%) · 1m max` on a 1M model that compacts near 400K. It does that from 10% up, because a
+whole-number percentage is too coarse below it (at 8% it can be 6% off; from 10% at most 5%, and under 1% by
+the recycle target), it never goes past the maximum, and under 10% (after a compaction, say) it keeps the
+window it last worked out for the session. Without that field, or before 2.1.336, the figure is of the
+maximum, as before.
+
+The status line also records the windows for the session, in `~/.claude/.lifecycle/ctx-window.<session id>`
+(the maximum, then the compaction window when it knows one), because that is where `myctx.sh` reads them: the
+transcript `myctx.sh` reads holds token counts but not the window size. So `myctx.sh`, the recycle hint and
+`self-clear.sh`'s log line all use the figure the status line shows. Where it has no compaction window for a
+window over 200k, `myctx.sh` says its figure is of the model's maximum. It also records the figure itself,
+`<used tokens> <window>` in `~/.claude/.lifecycle/ctx-used.<session id>` (`<used> <compaction window>
+<maximum>` when the two differ), but only when Claude Code passed it the window, so never over an assumed one;
+the recycle hint (see [Self-clear gate](#self-clear-gate)) reads it. Without that record (no
 kijito-tools status line, or a headless `claude -p`), `myctx.sh` uses `CTX_WINDOW` if you set it, and
 otherwise assumes 1,000,000 tokens. It does not pass that off as a measurement: its output line then
 ends `[window ASSUMED, not measured: on a 200k window this is N%]`, and stderr says why nothing recorded
@@ -462,7 +475,8 @@ context window (`myctx.sh`), at a clean stopping point. One number everywhere: t
 heartbeat's nudge, the recycle hint and the status line's yellow all mean that 60%.
 
 The agent does not have to remember to measure on its own. On an armed pane, a PostToolUse hook
-(`recycle-hint.sh`, installed with the others) reads the figure the kijito-tools status line recorded, and
+(`recycle-hint.sh`, installed with the others) reads the figure the kijito-tools status line recorded (a share
+of the window Claude Code compacts at, when the status line can tell; see [The status line](#the-status-line)), and
 after the first tool call that finds it at or past the target it adds one line to the agent's context: measure
 with `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and then `self-clear.sh`. Once
 per crossing: after a compaction brings the figure back under the target, the next crossing gets one line
@@ -670,6 +684,21 @@ write them (`~/.claude/...`); if your agent runs a script by its full path, add 
 path. A trailing ` *` also matches the bare command, and a command joined with `&&` needs every part
 allowed.
 
+**On a 1M-window model the loop recycles before Claude Code compacts, near 400K, not at 60% of 1M.** On
+current models with a native 1M window (the Fable models, Sonnet 5 and later, Haiku 5.5, and Opus 4.7 and
+later), Claude Code's default auto-compact window, `auto`, is 400K, so a session compacts near 400K tokens:
+"On `auto` at 400K, compaction runs at about 367K tokens" (Claude Code's
+[model configuration](https://code.claude.com/docs/en/model-config) docs). The loop measures against that window
+(see [The status line](#the-status-line); it needs Claude Code 2.1.336 or later to tell where it is) and
+recycles at about 60% of it. To give an armed pane the full window, launch it with
+`~/.claude/claude-armed.sh --autocompact 1M` (`claude-armed.sh` passes its arguments to `claude`; the flag needs
+Claude Code 2.1.221 or later and takes 100K or more): it sets a 1M auto-compact window for that session only,
+without changing your saved settings. The docs put compaction on a 1M window at about 967K tokens (said of
+`/autocompact 1M`). It costs a longer session, and larger requests, before each recycle. Claude Code also
+compacts a conversation left idle: idle compaction is on by default, and a session idle for about an hour past
+200K tokens (the default threshold) can compact below the window you set; after any compaction an armed pane
+measures again and recycles only at the target. The installer never changes your compaction settings.
+
 ## Troubleshooting the self-clear loop
 
 - **It never clears.** Most often the agent never measured: the recycle starts only when the agent runs
@@ -680,13 +709,17 @@ allowed.
   status`), that the measured context has reached the target (if `myctx.sh` says the window is ASSUMED,
   see [The status line](#the-status-line)), and the lifecycle log
   (`grep SELFCLEAR ~/.claude/.lifecycle/lifecycle.log`) for a refused clear and its reason.
-- **It compacted instead of clearing.** The context filled up before the agent measured: the loop recycles
-  at about 60%, well before Claude Code compacts. On an armed pane the catch-up after the compaction (the
-  SessionStart hook's text and the prompt it types) says so and tells the agent to measure now with
-  `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and `self-clear.sh`. If it
-  keeps happening, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`, and whether the
-  recycle hint spoke before the compaction (`grep CTXHINT ~/.claude/.lifecycle/lifecycle.log`): it needs the
-  kijito-tools status line, which records the measured figure it reads.
+- **It compacted instead of clearing.** A compaction is not always a missed measure. On a 1M-window model
+  Claude Code compacts near 400K tokens by default: the loop measures against that point once the status line
+  can tell where it is (Claude Code 2.1.336 or later), and before that `myctx.sh` says its figure is of the
+  model's maximum (see [On a 1M-window model](#unattended-panes-permissions) under Unattended panes). Claude Code
+  also compacts a conversation left idle for about an hour once it is past 200K tokens. On an armed pane the
+  catch-up after a compaction (the SessionStart hook's text and the prompt it types) tells the agent to measure
+  now with `~/.claude/myctx.sh` and, only if the figure is at or past the target, to run the memory pass and
+  `self-clear.sh` at the next clean boundary; under it, it carries on. If the context keeps filling up before a
+  recycle, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`, and whether the recycle hint
+  spoke before the compaction (`grep CTXHINT ~/.claude/.lifecycle/lifecycle.log`): it needs the kijito-tools
+  status line, which records the measured figure it reads.
 - **It is stuck on a permission prompt.** Answer it, then add a rule so it does not stop there again. If it
   is one of the loop's own commands, that is the list under [Unattended panes](#unattended-panes-permissions)
   (or run the installer with `--allow-loop`). If it is the work's (an edit, its tests, its build), the loop's

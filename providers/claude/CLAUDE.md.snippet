@@ -7,9 +7,9 @@
 Your felt-sense of context usage is unreliable — you routinely feel "full" at 30-50% when you are
 nowhere near. **NEVER stop, hand off, or recycle a session because you *feel* low on context. Get
 hard data first:** run `~/.claude/myctx.sh` (prints `context: N tok = X% of <window>`; reads the API's
-own token ledger for THIS session, matches `/context`, costs ~2 tokens; the window is the one the
-kijito-tools status line recorded for this session, else `CTX_WINDOW`, else 1M; if it says the window is
-ASSUMED, act on its 200k figure unless you know your window is 1M). Only act on the real percentage.
+own token ledger for THIS session, matches `/context`, costs ~2 tokens; the window is the one the kijito-tools
+status line recorded for this session (where Claude Code compacts, when it can tell), else `CTX_WINDOW`, else
+1M; if it says the window is ASSUMED, act on its 200k figure unless you know your window is 1M). Only act on the real percentage.
 **When to measure:** at each natural boundary (after you finish a step, before you start a long one,
 and after any large tool output), so the recycle target is not passed unseen; never estimate.
 A live `<total_tokens>` countdown in your context is also authoritative. NEVER `Read` the raw

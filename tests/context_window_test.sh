@@ -25,9 +25,9 @@ ledger() {  # $1 = session id, $2 = tokens in the last assistant turn
   printf '{"type":"user"}\n{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":%d,"cache_creation_input_tokens":0}}}\n' \
     "$(( $2 - 1000 ))" > "$H/.claude/projects/p/$1.jsonl"
 }
-status_line() {  # $1 = session id, $2 = window, $3 = tokens -> the status line, colours stripped
-  printf '{"session_id":"%s","model":{"display_name":"M"},"transcript_path":"%s","context_window":{"context_window_size":%s,"total_input_tokens":%s,"used_percentage":1}}' \
-    "$1" "$H/.claude/projects/p/$1.jsonl" "$2" "$3" \
+status_line() {  # $1 = session id, $2 = window, $3 = tokens, [$4 = used_percentage, default 1] -> the status line, colours stripped
+  printf '{"session_id":"%s","model":{"display_name":"M"},"transcript_path":"%s","context_window":{"context_window_size":%s,"total_input_tokens":%s,"used_percentage":%s}}' \
+    "$1" "$H/.claude/projects/p/$1.jsonl" "$2" "$3" "${4:-1}" \
     | (cd "$T/cwd" && env -u TMUX_PANE -u KIJITO_LC_DIR -u CLAUDE_PROJECT_DIR HOME="$H" bash "$SD/statusline-context.sh" 2>/dev/null) \
     | sed 's/\x1b\[[0-9;]*m//g'
 }
@@ -49,12 +49,61 @@ out=$(myctx CLAUDE_CODE_SESSION_ID=s200 CTX_WINDOW=1000000)
 
 echo "a 1M session (the figure must not change):"
 ledger s1m 420000
-out=$(status_line s1m 1000000 420000)
+out=$(status_line s1m 1000000 420000 42)   # compacting at the full window: used_percentage is 42 of 1M
 [[ "$out" == *"ctx 420k/1m (42%)"* ]] && grn "the status line shows 420k/1m (42%)" || red "status line on a 1M session: '$out'"
 out=$(myctx CLAUDE_CODE_SESSION_ID=s1m)
 # Exactly what myctx printed for this ledger before the change (default window 1,000,000), and no note.
 [ "$out" = "context: 420000 tok = 42.0% of 1000k   (free: 58.0%, ~580000 tok)" ] && grn "myctx on a 1M session is unchanged, with no note" \
   || red "myctx on a 1M session changed: '$out'"
+
+echo "a 1M model that compacts before its maximum (Claude Code's default near 400K; about 367K on auto):"
+# WHY (the fifth cold eval, 2026-12-16, stall 1). Everything divided by the model's maximum, so on a 1M model the
+# 60% target (600K) lay past the compaction: at 367K the status line read 37% and the hint never spoke. Since
+# Claude Code 2.1.336 used_percentage is total_input_tokens as a share of the auto-compact window, so the window
+# it implies is where the session compacts, and every figure is a share of that one.
+feed() {  # $1 = session id, $2 = window, $3 = tokens, $4 = context_window extras, $5 = top-level extras
+  printf '{"session_id":"%s","model":{"display_name":"M"},"transcript_path":"%s","context_window":{"context_window_size":%s,"total_input_tokens":%s%s}%s}' \
+    "$1" "$H/.claude/projects/p/$1.jsonl" "$2" "$3" "${4:-}" "${5:-}" \
+    | (cd "$T/cwd" && env -u TMUX_PANE -u KIJITO_LC_DIR -u CLAUDE_PROJECT_DIR HOME="$H" bash "$SD/statusline-context.sh" 2>/dev/null) \
+    | sed 's/\x1b\[[0-9;]*m//g'
+}
+ledger s367 220200
+out=$(feed s367 1000000 220200 ',"used_percentage":60' ',"version":"2.1.340"')
+[[ "$out" == *"ctx 220k/367k (60%) · 1m max"* ]] && grn "the status line shows the share of the 367k compaction window, and the 1m maximum: '$out'" \
+  || red "status line, 1M compacting at 367K: '$out'"
+[ "$(sed -n 2p "$LC/ctx-window.s367" 2>/dev/null)" = 367000 ] && [ "$(head -n1 "$LC/ctx-window.s367")" = 1000000 ] \
+  && grn "the record: the maximum on line 1 (older readers), the compaction window on line 2" || red "record: '$(cat "$LC/ctx-window.s367" 2>/dev/null)'"
+out=$(myctx CLAUDE_CODE_SESSION_ID=s367)
+[[ "$out" == "context: 220200 tok = 60.0% of 367k, where Claude Code compacts this session (model maximum 1000k)"* ]] \
+  && grn "myctx.sh agrees with the status line: 60.0% of the 367k compaction window, with the maximum named" || red "myctx, 1M compacting at 367K: '$out'"
+[ "$(grep -o '=' <<<"$out" | grep -c .)" = 1 ] && grn "still exactly one '=' in myctx's line (self-clear.sh reads the figure after it)" || red "more than one '=': '$out'"
+ledger s367 20000
+out=$(feed s367 1000000 20000 ',"used_percentage":5' ',"version":"2.1.340"')
+[[ "$out" == *"/367k ("*"· 1m max"* ]] && [ "$(sed -n 2p "$LC/ctx-window.s367")" = 367000 ] \
+  && grn "after a compaction (5%, too coarse to work out a window) the session keeps its 367k window" || red "after a compaction: '$out' record '$(cat "$LC/ctx-window.s367")'"
+
+ledger snof 220200
+out=$(feed snof 1000000 220200)
+[[ "$out" == *"ctx 220k/1m (22%)" ]] && grn "the same feed without used_percentage: the maximum, as before ('$out')" || red "no used_percentage: '$out'"
+out=$(myctx CLAUDE_CODE_SESSION_ID=snof)
+[[ "$out" == "context: 220200 tok = 22.0% of 1000k"* ]] && grep -qF "[of the model's maximum window, not of where Claude Code compacts" <<<"$out" \
+  && grn "myctx.sh: 22.0% of 1000k, marked as a share of the maximum window" || red "myctx without a compaction window: '$out'"
+ledger sold 220200
+out=$(feed sold 1000000 220200 ',"used_percentage":22' ',"version":"2.1.335"')
+[[ "$out" == *"ctx 220k/1m (22%)" ]] && [ -z "$(sed -n 2p "$LC/ctx-window.sold")" ] \
+  && grn "before v2.1.336 used_percentage is of the maximum: no compaction window is claimed" || red "v2.1.335: '$out' record '$(cat "$LC/ctx-window.sold")'"
+ledger slow 32000
+out=$(feed slow 1000000 32000 ',"used_percentage":8')
+[[ "$out" == *"ctx 32k/1m (3%)" ]] && [ -z "$(sed -n 2p "$LC/ctx-window.slow")" ] \
+  && grn "at 8% no window is worked out (a whole-number percentage is too coarse there)" || red "8%: '$out' record '$(cat "$LC/ctx-window.slow")'"
+ledger stiny 50000
+out=$(feed stiny 1000000 50000 ',"used_percentage":60')
+[ -z "$(sed -n 2p "$LC/ctx-window.stiny")" ] && grn "a window under 100K (the smallest Claude Code accepts) is not believed" || red "tiny window recorded: '$(cat "$LC/ctx-window.stiny")'"
+ledger s200c 150000
+out=$(feed s200c 200000 150000 ',"used_percentage":75')
+[[ "$out" == *"ctx 150k/200k (75%)" ]] && grn "a 200k model whose window is where it compacts: unchanged ('$out')" || red "200k model: '$out'"
+out=$(myctx CLAUDE_CODE_SESSION_ID=s200c)
+[ "$out" = "context: 150000 tok = 75.0% of 200k   (free: 25.0%, ~50000 tok)" ] && grn "myctx on that 200k model: unchanged, no note" || red "myctx 200k: '$out'"
 
 echo "no window recorded:"
 ledger snorec 150000

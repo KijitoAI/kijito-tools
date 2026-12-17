@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The recycle target is a share of the window Claude Code compacts at, not of the model's maximum.** On a
+  current 1M-window model Claude Code compacts near 400K tokens by default (about 367K on `auto` at 400K), so
+  60% of the 1M maximum lay past the compaction: the recycle hint never spoke and every cycle began with a
+  compaction (fifth cold eval, stall 1). Since Claude Code 2.1.336 the status line's
+  `context_window.used_percentage` is `total_input_tokens` as a share of the auto-compact window, so the status
+  line now works that window out (`total_input_tokens * 100 / used_percentage`, from 10% up, capped at the
+  maximum, kept for the session under 10%), shows `ctx 220k/400k (55%) · 1m max`, and records it on line 2 of
+  `ctx-window.<session id>` and in `ctx-used.<session id>` (`<used> <compaction window> <maximum>`).
+  `myctx.sh`, `recycle-hint.sh` and `self-clear.sh`'s log line use the same figure. Without that field, or
+  before 2.1.336, the figure is of the maximum as before, and `myctx.sh` says so on a window over 200k. The
+  README's "Unattended panes" says how to give an armed pane the full window for one session
+  (`~/.claude/claude-armed.sh --autocompact 1M`) and what idle compaction does. The text after a compaction no
+  longer calls every compaction a missed measure, and both the hook and the auto-send prompt say to recycle only
+  at or past the target, as the snippet does. Tests: `context_window_test.sh`, `recycle_hint_test.sh`,
+  `armed_compact_test.sh`.
 - **The installer never writes a settings backup over an earlier one.** The backup was named
   `settings.json.bak.<YYYYmmddHHMMSS>`, so two runs in the same second (the install, then `--allow-loop`) left
   one backup, holding the file after the first run, and the original was gone (fifth cold eval, "Docs vs code").

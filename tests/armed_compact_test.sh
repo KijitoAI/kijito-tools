@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# A compaction on an ARMED pane means the context filled up before a measured self-clear, and the catch-up
-# says so: the SessionStart hook adds one line (measure now with myctx.sh; at the next clean boundary run the
-# memory pass and self-clear), and so does the auto-send prompt it fires. Never on startup or /clear, never on
-# a pane nobody armed, never for a headless claude in an armed pane.
+# A compaction on an ARMED pane gets one line in the catch-up: the SessionStart hook adds it (measure now with
+# myctx.sh; at or past the self-clear target of about 60%, the memory pass and self-clear at the next clean
+# boundary; under it, carry on), and so does the auto-send prompt it fires. Never on startup or /clear, never on a
+# pane nobody armed, never for a headless claude in an armed pane.
 #
-# WHY THIS EXISTS (the third cold eval, 2026-12-16, stall 3). The loop recycles at about 60% of the measured
-# window, well before Claude Code compacts, so on an armed pane a compaction is a missed measure. The hook
-# used to say only "Context was just compacted", the auto-send typed the plain catch-up prompt, and the pane
-# carried on degraded, without a self-clear.
+# WHY THIS EXISTS (the third cold eval, 2026-12-16, stall 3). The hook used to say only "Context was just
+# compacted", the auto-send typed the plain catch-up prompt, and the pane carried on degraded, without a self-clear.
+# AND WHY THE LINE CHANGED (the fifth cold eval, 2026-12-16). It then said every compaction meant "its context filled
+# up before a measured self-clear" and to self-clear at the next clean boundary. Neither holds: Claude Code also
+# compacts a conversation left idle (idleCompaction, on by default) and, on a current 1M-window model, near 400K by
+# default; and right after a compaction myctx.sh reads a few percent, so "self-clear now" argued with the snippet's
+# rule (recycle at about 60% or more). The line now says it is not always a missed measure, and to recycle only at
+# or past the target.
 #
 # The REAL hook runs under a REAL pane of a private tmux server, as the child of a stand-in `claude` (the shape
 # the harness gives it, as in autosend_owner_test.sh). The sender is replaced by a stub in a copy of the scripts
@@ -59,13 +63,21 @@ for _ in $(seq 1 150); do [ -f "$T/done" ] && break; sleep 0.1; done
 [ -f "$T/done" ] || { red "the pane script never finished: $(cat "$T/arm.out" 2>/dev/null)"; echo; echo "passed: $pass   failed: $fail"; exit 1; }
 grep -q "AUTONOMY ON" "$T/arm.out" || red "could not arm the test pane: $(cat "$T/arm.out")"
 
-LINE='filled up before a measured self-clear'
+LINE='its context was just compacted'
 echo "the hook's catch-up text:"
 o=$(cat "$T/out/armed-compact")
 if grep -q "$LINE" <<<"$o" && grep -qF 'Measure now with ~/.claude/myctx.sh' <<<"$o" && grep -qF '/kijito-qa-memory' <<<"$o" \
    && grep -qF '~/.claude/self-clear.sh' <<<"$o" && [ "$(grep -c "$LINE" <<<"$o")" = 1 ]; then
   grn "compact on an armed pane: one line (measure now with myctx.sh; memory pass, then self-clear)"
 else red "compact on an armed pane: $(head -3 <<<"$o")"; fi
+l=$(grep "$LINE" <<<"$o")
+if grep -qF 'At or past the self-clear target (about 60%)' <<<"$l" && grep -qF 'under it, carry on with the work' <<<"$l"; then
+  grn "the line agrees with the snippet's rule: self-clear only at or past about 60%, under it carry on"
+else red "the line does not say to recycle only at the target: '$l'"; fi
+if grep -qF 'not always a missed measure' <<<"$l" && grep -q 'idle for about an hour' <<<"$l" && grep -q 'near 400K' <<<"$l" \
+   && ! grep -q 'filled up before a measured self-clear' <<<"$o"; then
+  grn "it no longer calls every compaction a missed measure (idle compaction; a 1M model's default near 400K)"
+else red "the old 'filled up before a measured self-clear' framing: '$l'"; fi
 grep -q 'Context was just compacted' <<<"$o" && grn "the compaction line sits with the compaction notice" || red "no compaction notice: $(head -2 <<<"$o")"
 for c in armed-startup armed-clear headless-compact unarmed-compact; do
   if [ ! -s "$T/out/$c" ]; then red "$c: the hook printed nothing"
@@ -100,10 +112,14 @@ sent() {  # $1 = tag, $2 = source ('' = none), rest = env; prints the line the p
   cat "$T/out/recv.$tag" 2>/dev/null
 }
 r=$(sent compact compact)
-if grep -q "^Run the kijito-start skill" <<<"$r" && grep -q "compacted before a measured self-clear" <<<"$r" \
+if grep -q "^Run the kijito-start skill" <<<"$r" && grep -q "context was just compacted" <<<"$r" \
    && grep -qF 'measure now with ~/.claude/myctx.sh' <<<"$r" && grep -q 'kijito-qa-memory skill' <<<"$r" && grep -qF '~/.claude/self-clear.sh' <<<"$r"; then
   grn "compact: the catch-up prompt plus the compaction sentence"
 else red "compact: '$r'"; fi
+if grep -qF 'only if the figure is at or past the self-clear target (about 60%)' <<<"$r" && grep -qF 'under it, carry on with the work' <<<"$r" \
+   && ! grep -q 'compacted before a measured self-clear' <<<"$r"; then
+  grn "compact: the prompt recycles only at or past the target, as the snippet does"
+else red "compact: the prompt still self-clears regardless of the figure: '$r'"; fi
 for c in clear none; do
   r=$(sent "$c" "$([ $c = none ] || echo $c)")
   if grep -q "^Run the kijito-start skill" <<<"$r" && ! grep -q "compacted" <<<"$r"; then grn "$c: the plain catch-up prompt"
@@ -112,7 +128,7 @@ done
 r=$(sent custom compact KIJITO_AUTOCATCHUP_PROMPT='MY_OWN_PROMPT')
 [ "$r" = MY_OWN_PROMPT ] && grn "a prompt of your own (KIJITO_AUTOCATCHUP_PROMPT) is sent as it is, also on compact" || red "custom prompt: '$r'"
 r=$(sent off compact KIJITO_MODE=off)
-grep -q "^Catch up on this project" <<<"$r" && grep -q "compacted before a measured self-clear" <<<"$r" && ! grep -q "kijito-qa-memory" <<<"$r" \
+grep -q "^Catch up on this project" <<<"$r" && grep -q "context was just compacted" <<<"$r" && grep -qF 'at or past the self-clear target' <<<"$r" && ! grep -q "kijito-qa-memory" <<<"$r" \
   && grn "KIJITO_MODE=off: the standalone prompt with a standalone compaction sentence" || red "KIJITO_MODE=off: '$r'"
 
 echo
