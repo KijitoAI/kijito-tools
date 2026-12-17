@@ -102,7 +102,11 @@ out=$( (cd "$P" && env -u KIJITO_API_TOKEN -u CLAUDE_CONFIG_DIR HOME="$H" bash "
 [ "$rc" = 0 ] && grn "the install succeeds" || red "install exited $rc"
 grep -qxF "      $CMD" <<<"$out" && grn "it prints the exact connect command on its own line" || red "no connect command: $(grep -i 'connect' <<<"$out" | head -3)"
 grep -q 'type /mcp, choose kijito and sign in' <<<"$out" && grn "then /mcp → sign in" || red "no /mcp sign-in step"
-grep -qF 'claude plugin install kijito@anthropic-plugin-directory' <<<"$out" && grn "and names the plugin route" || red "no plugin route"
+grep -qxF '      claude plugin marketplace add KijitoAI/kijito-tools' <<<"$out" && grep -qxF '      claude plugin install kijito@kijito-tools' <<<"$out" \
+  && grep -qF 'add Kijito on claude.ai (Customize > Plugins)' <<<"$out" && grep -qF '/reload-plugins' <<<"$out" \
+  && grn "and names the plugin's documented routes: claude.ai (account sync), or this repo's marketplace from the shell, then a new session or /reload-plugins" \
+  || red "no documented plugin route: $(grep -n 'plugin' <<<"$out")"
+INSTALL_OUT=$out
 grep -qF 'https://kijito.ai/signup' <<<"$out" && grep -qF 'https://kijito.ai/account' <<<"$out" && grn "and where to get an account and keys" || red "no signup/account links"
 last=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
 [[ "$last" == *"In a later session, ask:  what did I tell you to remember?"* ]] && grn "the last line is the payoff: a later session that remembers" || red "last line: '$last'"
@@ -122,6 +126,40 @@ grep -q '✓ Kijito is configured for Claude Code' <<<"$out" && ! grep -qF "$CMD
   && grn "it says Kijito is configured and does not ask to add a second server" || red "connected HOME: $(grep -i kijito <<<"$out" | head -4)"
 last=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
 [[ "$last" == *"what did I tell you to remember?"* ]] && grn "and still ends at the payoff" || red "last line: '$last'"
+
+echo "the plugin's install command is one Claude Code documents (the fifth cold eval, stall 4):"
+# kijito@anthropic-plugin-directory named a marketplace Claude Code reserves and documents no install against. The
+# routes now: the claude.ai plugins page (account sync, kijito@synced), or this repository's own marketplace, whose
+# name the install id must carry: <plugin name>@<marketplace name>, both read from .claude-plugin/marketplace.json.
+want_id=$(jq -r '"\(.plugins[] | select(.name == "kijito") | .name)@\(.name)"' "$REPO/.claude-plugin/marketplace.json")
+[ "$want_id" = kijito@kijito-tools ] && grn "the marketplace file gives the install id kijito@kijito-tools" || red "install id from marketplace.json: '$want_id'"
+read -r H P <<<"$(fresh)"
+sm=$(hook "$H" "$P" startup | jq -r '.systemMessage // empty')
+grep -qF "claude plugin marketplace add KijitoAI/kijito-tools && claude plugin install $want_id" <<<"$sm" \
+  && grep -qF 'add Kijito on claude.ai under Customize > Plugins' <<<"$sm" \
+  && grn "the hook's message to the person names both routes" || red "hook plugin route: $sm"
+for f in "$REPO/README.md" "$REPO/providers/claude/install.sh" "$KC" "$REPO/providers/claude/skills/kijito-start/SKILL.md"; do
+  n=$(grep -c 'plugin install kijito@anthropic-plugin-directory' "$f")
+  [ "$n" = 0 ] && grn "$(basename "$f"): no 'claude plugin install kijito@anthropic-plugin-directory'" || red "$(basename "$f"): still names it ($n)"
+done
+python3 - "$REPO/README.md" "$want_id" <<'PY' && grn "README: the plugin from claude.ai (kijito@synced) or the repo marketplace, then a new session or /reload-plugins (both places)" \
+  || red "README plugin routes incomplete"
+import sys
+s = " ".join(open(sys.argv[1]).read().split())
+plug = s.split("## Claude app (chat / Cowork) plugin", 1)[1].split("## Install", 1)[0]
+conn = s.split("### 2. Connect Kijito to Claude Code", 1)[1].split("To switch from one way", 1)[0]
+need = ["`kijito@synced`", "`claude plugin marketplace add KijitoAI/kijito-tools`", "`claude plugin install %s`" % sys.argv[2], "`/reload-plugins`"]
+miss = [(w, n) for w, t in (("plugin section", plug), ("connect step", conn)) for n in need if n not in t]
+if miss: print(miss, file=sys.stderr); sys.exit(1)
+PY
+# The shell route, as far as a stand-in claude allows: the two commands as the installer prints them reach claude
+# with exactly these arguments (nothing is installed; no real claude runs).
+mkdir -p "$T/fc"; printf '#!/usr/bin/env bash\nprintf "%%s|" "$@" >> "%s/fc/argv"; echo >> "%s/fc/argv"\n' "$T" "$T" > "$T/fc/claude"; chmod +x "$T/fc/claude"
+: > "$T/fc/argv"
+grep -E '^      claude plugin (marketplace add|install) ' <<<"$INSTALL_OUT" | while IFS= read -r c; do PATH="$T/fc:$PATH" bash -c "$c"; done
+[ "$(cat "$T/fc/argv")" = "plugin|marketplace|add|KijitoAI/kijito-tools|
+plugin|install|kijito@kijito-tools|" ] && grn "the two printed commands reach a stand-in claude as: plugin marketplace add KijitoAI/kijito-tools; plugin install kijito@kijito-tools" \
+  || red "stand-in claude argv: $(cat "$T/fc/argv")"
 
 echo
 echo "passed: $pass   failed: $fail"

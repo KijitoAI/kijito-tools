@@ -179,15 +179,42 @@ kijito_restart_hint() {
   esac
 }
 
+# kijito_armed_unattended_note -> the one sentence that tells an ARMED pane's own session it counts as unattended.
+# ⛔ The person-step lines below say "if someone is attending ...; unattended, ...", and an armed pane is driven by
+# its own catch-up prompt ("CONTINUE it autonomously"), which an agent can read as someone attending: it then ran
+# the restart and, in Manual mode, waited on a prompt nobody answered (the fifth cold eval, 2026-12-16, stall 3).
+# The SessionStart hook and the inbox waiter add this sentence where they can tell the pane is armed.
+kijito_armed_unattended_note() {
+  printf '%s' "This pane is armed: treat it as unattended unless the person types to you."
+}
+
 # kijito_supervised_down_step <launchd|systemd|task> <persona> -> what an agent does about a SUPERVISED producer
 # that is down: restarting it is the PERSON's call. ⛔ The self-clear loop's allow list leaves `systemctl --user …`
 # and `launchctl kickstart …` to prompt on purpose, so an unattended pane told to "restart THAT" stopped on a
 # permission menu nobody answers (the fourth cold eval, 2026-12-16; plan C left it). Attended: tell the person the
 # one command, or run it if they approve the prompt. Unattended: "inbox producer down" in the report, and do not
 # run it. Either way: peek at the mail at your own boundaries and carry on. Pinned by tests/loop_permissions_test.sh.
+# A third argument "armed" (the caller knows this is the armed pane's own session) puts kijito_armed_unattended_note
+# in front: an armed pane counts as unattended unless the person types to it (the fifth cold eval, stall 3).
 kijito_supervised_down_step() {
   local p=${2:-<persona>}
+  [ "${3:-}" = armed ] && printf '%s ' "$(kijito_armed_unattended_note)"
   printf '%s' "Restarting it is the person's call: if someone is attending, tell them the one command ($(kijito_restart_hint "${1:-systemd}" "$p")), or run it if they approve the prompt; unattended, write \"inbox producer down\" in your report and do not run it (the loop's allow list leaves it to prompt on purpose). Either way, peek at your mail at your own boundaries with kijito_hive_inbox(persona=\"$p\", unread_only=true, mark_read=false), and carry on."
+}
+
+# kijito_stream_recent <stream-path> -> 0 the stream file was written in the last KIJITO_PRODUCER_QUIET_MIN minutes,
+# 1 it was not (or does not exist). THE SECOND HALF OF "NOTHING WRITES THIS STREAM": an empty answer from
+# kijito_producer_covers (1) is not proof of a dead producer wherever this process cannot see the producer's process
+# (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container with the stream bind-mounted from the
+# host); a review of 2026-12-17 found the waiter then refusing a healthy inbox. Every producer this
+# package starts or documents writes a heartbeat into its stream: the systemd unit every 900 s
+# (kijito-inbox-monitor@.service.template), the launchd job and kijito-inbox-start.sh every 120 s
+# (com.kijito.inbox-monitor.plist.template, kijito-inbox-start.sh), so a live one touches the file at least every
+# 15 minutes. 30 = twice the slowest. The waiter (kijito-inbox-wait.py, PRODUCER_QUIET_SECONDS) and the self-test's
+# producer hop refuse only when BOTH say so: no producer visible AND a stream quiet past this.
+KIJITO_PRODUCER_QUIET_MIN=30
+kijito_stream_recent() {
+  [ -n "${1:-}" ] && [ -e "$1" ] && [ -n "$(find "$1" -mmin "-${KIJITO_PRODUCER_QUIET_MIN}" 2>/dev/null)" ]
 }
 
 # kijito_producer_covers <persona> [stream-path] -> 0 a RUNNING producer covers this persona, 1 none does,

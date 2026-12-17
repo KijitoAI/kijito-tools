@@ -226,6 +226,27 @@ fi
 # pane that followed it stopped on a permission menu nobody answers (the third cold eval, stall 1). So the
 # agent tells the person once, notes "inbox not set up", peeks at mail itself, and carries on: the loop works
 # without an inbox.
+# ── IS THIS THE ARMED PANE'S OWN SESSION? Asked here, before anything is printed, because the inbox lines and
+# the compaction line below depend on it; the auto-send at the end uses the same answer.
+# The pane is tmux's or (native Windows) wtmux's; lc_self_pane answers for both.
+_pane=""; command -v lc_self_pane >/dev/null 2>&1 && _pane=$(lc_self_pane 2>/dev/null)
+case "$_pane" in wtmux-*|'') ;; *) [ -n "${TMUX:-}" ] || _pane="" ;; esac   # a tmux pane also needs $TMUX, as before
+# An armed pane is not enough - the claude that ran this hook must be the pane's OWN interactive
+# session. A headless `claude -p` started inside the pane inherits TMUX_PANE and would otherwise autosend
+# the catch-up prompt into the live conversation. 2 = could not tell: behave as before.
+_own=0; command -v lc_hook_owns_pane >/dev/null 2>&1 && { lc_hook_owns_pane "$_pane"; _own=$?; }
+_armed_here=""; [ -n "$_pane" ] && [ "$_own" != 1 ] && lc_is_armed "$_pane" && _armed_here=1
+# ⛔ AN ARMED PANE COUNTS AS UNATTENDED (the fifth cold eval, 2026-12-16, stall 3). The person-step lines below say
+# "if someone is attending, tell them ... or run it if they approve the prompt; unattended, write ...", and the
+# auto-send then types "CONTINUE it autonomously" into the pane: an agent that read that prompt as someone
+# attending ran the restart and, in Manual mode, waited on a prompt nobody answered. So on the armed pane's own
+# session each of those lines says, once, that the pane is armed. Never on an unarmed pane, a headless claude -p
+# in the pane, or a subagent (a subagent runs no SessionStart hook).
+_armed_note=""
+if [ -n "$_armed_here" ]; then
+  if command -v kijito_armed_unattended_note >/dev/null 2>&1; then _armed_note=$(kijito_armed_unattended_note)
+  else _armed_note="This pane is armed: treat it as unattended unless the person types to you."; fi
+fi
 _nostream=""
 if [ -n "$_persona" ]; then
   if [ -z "$_stream_known" ]; then _nostream=1
@@ -242,11 +263,15 @@ _hint() {
 # leaves systemctl/launchctl to prompt on purpose, and an unattended pane that obeyed stopped on a permission menu
 # (the fourth cold eval). With no supervisor, the PERSON's step as a sentence of its own; and with no stream at all
 # nothing, because the INBOX WAKE text below names that step once.
+# On the armed pane's own session the step says, once, that the pane counts as unattended (_armed_note above); with
+# no stream the INBOX WAKE block below says it instead, so it is not said twice.
 _fix() {
+  local _an=""; [ -z "$_nostream" ] && [ -n "$_armed_note" ] && _an=armed
   if [ "$_sup" != manual ]; then
-    if command -v kijito_supervised_down_step >/dev/null 2>&1; then printf ' %s' "$(kijito_supervised_down_step "$_sup" "${_persona:-<persona>}")"
-    else printf " Restarting it is the person's call (tell them: %s); unattended, write \"inbox producer down\" in your report and carry on." "$(_hint "${_persona:-<persona>}")"; fi
+    if command -v kijito_supervised_down_step >/dev/null 2>&1; then printf ' %s' "$(kijito_supervised_down_step "$_sup" "${_persona:-<persona>}" $_an)"
+    else printf "${_an:+ $_armed_note} Restarting it is the person's call (tell them: %s); unattended, write \"inbox producer down\" in your report and carry on." "$(_hint "${_persona:-<persona>}")"; fi
   elif [ -z "$_nostream" ]; then
+    [ -n "$_an" ] && printf ' %s' "$_armed_note"
     if command -v kijito_inbox_person_step >/dev/null 2>&1; then printf ' %s' "$(kijito_inbox_person_step "${_persona:-<persona>}")"
     # shellcheck disable=SC2088  # the ~ is meant literally: the person's shell expands it
     else printf " Starting it is the person's step, never an agent's: ~/.claude/kijito-inbox-start.sh --persona %s" "${_persona:-<persona>}"; fi
@@ -342,24 +367,17 @@ else
   _p_line="3) No persona is recorded for this folder (no .kijito_persona marker): use the one ./CLAUDE.md or ~/.claude/CLAUDE.md names; if none does, ask the user, then write it as one line in ./.kijito_persona.
 "
 fi
-# ── IS THIS THE ARMED PANE'S OWN SESSION? Asked here, before anything is printed, because the compaction line
-# below depends on it; the auto-send at the end uses the same answer.
-# The pane is tmux's or (native Windows) wtmux's; lc_self_pane answers for both.
-_pane=""; command -v lc_self_pane >/dev/null 2>&1 && _pane=$(lc_self_pane 2>/dev/null)
-case "$_pane" in wtmux-*|'') ;; *) [ -n "${TMUX:-}" ] || _pane="" ;; esac   # a tmux pane also needs $TMUX, as before
-# An armed pane is not enough - the claude that ran this hook must be the pane's OWN interactive
-# session. A headless `claude -p` started inside the pane inherits TMUX_PANE and would otherwise autosend
-# the catch-up prompt into the live conversation. 2 = could not tell: behave as before.
-_own=0; command -v lc_hook_owns_pane >/dev/null 2>&1 && { lc_hook_owns_pane "$_pane"; _own=$?; }
-_armed_here=""; [ -n "$_pane" ] && [ "$_own" != 1 ] && lc_is_armed "$_pane" && _armed_here=1
-# ── A COMPACTION ON AN ARMED PANE IS A MISSED MEASURE. The loop recycles at about 60% of the measured window,
-# well before Claude Code compacts, so a compaction there means the context filled up before the agent
-# measured and self-cleared (the third cold eval, stall 3: the pane then carries on degraded). Say so, once,
-# with what to do; not on startup or /clear, and not on a pane nobody armed.
+# ── A COMPACTION ON AN ARMED PANE: MEASURE, THEN RECYCLE ONLY AT THE TARGET. This used to call every compaction a
+# missed measure ("its context filled up before a measured self-clear"), and it is not (the fifth cold eval, 2026-12-16):
+# Claude Code also compacts a conversation left idle for about an hour once it is past 200K tokens (idleCompaction,
+# on by default), and on a current 1M-window model it compacts near 400K by default, which a Claude Code before
+# v2.1.336 does not report to the status line. And "self-clear at the next clean boundary" disagreed with the
+# snippet's rule (recycle at about 60% or more): right after a compaction myctx.sh reads a few percent. So: say it
+# was compacted, measure now, recycle only at or past the target. Once; not on startup or /clear, not unarmed.
 _compact_line=""
 if [ "$src" = compact ] && [ -n "$_armed_here" ]; then
   _compact_line="
-⚠️ This pane is armed, so the compaction means its context filled up before a measured self-clear. Measure now with ~/.claude/myctx.sh and, at the next clean boundary, run the memory pass (/kijito-qa-memory) and then ~/.claude/self-clear.sh."
+⚠️ This pane is armed and its context was just compacted, which is not always a missed measure: Claude Code also compacts a conversation left idle for about an hour past 200K tokens, and on a 1M-window model it compacts near 400K by default. Measure now with ~/.claude/myctx.sh. At or past the self-clear target (about 60%), run the memory pass (/kijito-qa-memory) and then ~/.claude/self-clear.sh at the next clean boundary; under it, carry on with the work."
 fi
 _mail_line="2) Mail reaches this session only through a wake-capable inbox consumer (INBOX WAKE below); a bare background tail is not one."
 [ -n "$_nostream" ] && _mail_line="2) No inbox is set up here for this persona (INBOX WAKE below): the loop works without one, and setting it up is the person's step."
@@ -520,7 +538,7 @@ cat <<EOF
 (.kijito_persona), and no inbox stream for it exists on this machine, so no mail wakes this session.
 Setting the inbox up is a one-time step for the person, never for you: it needs
 $_needs, and the loop's allow list leaves it to prompt on
-purpose, so arm nothing and start nothing for it. If someone is attending this session, tell them once (the
+purpose, so arm nothing and start nothing for it.${_armed_note:+ $_armed_note} If someone is attending this session, tell them once (the
 person runs it, never you, in their own terminal or after ! in this session; its output names the waiter):
   $_start_cmd --persona $(_shq "$_persona")
 Unattended, write "inbox not set up" in your report. Either way, peek at your mail at your own boundaries
@@ -541,7 +559,7 @@ cat <<EOF
 (.kijito_persona). Its inbox stream exists ($_events), but no producer writes it and nothing here
 supervises one, so no mail wakes this session: arm nothing (a waiter would wait on a file nobody writes) and
 start nothing. $_step
-If someone is attending this session, tell them that once. Unattended, write "inbox not running" in your report.
+${_armed_note:+$_armed_note }If someone is attending this session, tell them that once. Unattended, write "inbox not running" in your report.
 Either way, peek at your mail at your own boundaries with
 kijito_hive_inbox(persona="$_persona", unread_only=true, mark_read=false), and carry on with the work.
 $_prod

@@ -29,13 +29,19 @@ this waiter as the stream's consumer.
 EXIT CODES (each one prints a single first line that says what happened):
   0  a wake-worthy event arrived; the first line is the event (truncated)
   1  the waiter could not keep watching (tail missing or exited, bad arguments)
-  2  NO STREAM: nothing is writing this persona's events, so nothing could ever wake you. With a
-     supervisor installed the line names its restart command as the person's call (attended, tell
-     them or run it with their approval; unattended, "inbox producer down" in your report); with
-     none, starting a producer is the person's step (kijito-inbox-start.sh), never yours. Either
+  2  NO STREAM, or INBOX NOT RUNNING (the stream exists, no running producer covers the persona, and
+     the stream has not been written for 30 minutes; checked when the persona is known. A producer the
+     process table does not show, beside a stream written within 30 minutes, is waited on as usual:
+     a sandbox or container can hide it): nothing is writing this persona's events, so nothing could
+     ever wake you. With a supervisor installed the line names its restart command as the person's
+     call (attended, tell them or run it with their approval; unattended, "inbox producer down" in
+     your report); with none, starting a producer is the person's step (kijito-inbox-start.sh), never
+     yours (for a stream nobody writes, the line also says to write "inbox not running" in your
+     report). Either
      way, do not re-arm until it runs, peek at your mail with kijito_hive_inbox(mark_read=false) and
-     carry on. (tail -F on a missing file waits forever, and that silence would look exactly like
-     "no mail".)
+     carry on. On an armed pane's own session the line also says the pane counts as unattended unless
+     the person types to it. (tail -F on a missing file waits forever, and that silence would look
+     exactly like "no mail".)
   3  --max-wait elapsed with nothing to wake on
   4  another kijito-inbox-wait already waits on this stream: the inbox is watched, arm nothing
   5  the process that started this waiter went away (its session ended, or it was run with a
@@ -119,6 +125,19 @@ def _lib_call(func, *args):
     return out if (r.returncode == 0 and out) else None
 
 
+def _lib_rc(func, *args):
+    """Run one function from kijito-persona-lib.sh and return its exit code, or None if it could not run."""
+    lib = _lib()
+    if lib is None:
+        return None
+    try:
+        r = subprocess.run(["bash", "-c", '. "$1" 2>/dev/null; shift; "$@"', "kijito-inbox-wait", lib, func] + list(args),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.returncode
+
+
 def _persona_from_marker():
     dirs = [os.environ.get("CLAUDE_PROJECT_DIR", ""), os.getcwd()]
     return _lib_call("kijito_persona_from_marker", *[d for d in dirs if d])
@@ -132,6 +151,43 @@ _PERSON_STEP = ("Starting it is the person's step, never an agent's (it sends th
                 "runs ~/.claude/kijito-inbox-start.sh --persona %s in a terminal or after ! in Claude Code.")
 
 
+_ARMED_NOTE = "This pane is armed: treat it as unattended unless the person types to you."
+
+
+def _armed_note():
+    """kijito_armed_unattended_note when this waiter runs in an ARMED pane's own interactive session, else "".
+
+    The person-step lines say "if someone is attending, tell them ...; unattended, ...", and an armed pane is driven
+    by its own catch-up prompt ("CONTINUE it autonomously"), which an agent can read as someone attending: it then
+    ran the restart and, in Manual mode, waited on a prompt nobody answered (the fifth cold eval, 2026-12-16, stall
+    3). The SessionStart hook says so on the armed pane's own session; this asks the same question it does
+    (lifecycle-lib.sh: the pane, $TMUX for a tmux pane, lc_hook_owns_pane, lc_is_armed), so a headless claude -p in
+    the pane gets nothing. Anything it cannot read: nothing (the line stays as it was).
+    Accepted (a review, 2026-12-17): a subagent that runs this waiter inside an armed pane also gets the sentence; its
+    Bash cannot be told from its parent's here, and it is true for it too (no one can type to a subagent).
+    """
+    lc = None
+    for cand in (os.path.join(HERE, "lifecycle-lib.sh"),
+                 os.path.join(os.path.expanduser("~"), ".claude", "lifecycle-lib.sh")):
+        if os.path.isfile(cand):
+            lc = cand
+            break
+    if lc is None:
+        return ""
+    probe = ('. "$1" 2>/dev/null || exit 1; command -v lc_is_armed >/dev/null 2>&1 || exit 1; '
+             'p=$(lc_self_pane 2>/dev/null) || exit 1; '
+             'case "$p" in wtmux-*) ;; *) [ -n "${TMUX:-}" ] || exit 1 ;; esac; '
+             'lc_hook_owns_pane "$p"; [ "$?" = 1 ] && exit 1; lc_is_armed "$p"')
+    try:
+        r = subprocess.run(["bash", "-c", probe, "kijito-inbox-wait", lc], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if r.returncode != 0:
+        return ""
+    return _lib_call("kijito_armed_unattended_note") or _ARMED_NOTE
+
+
 def _no_stream_advice(persona):
     """What follows "nothing could ever wake you": a supervisor's restart command as the person's call, or the
     person's step.
@@ -142,20 +198,47 @@ def _no_stream_advice(persona):
     or run it with their approval; unattended, "inbox producer down" in the report, peek and carry on.
     """
     p = persona or "<persona>"
+    note = _armed_note()
     sup = _lib_call("kijito_supervisor_for", p)
     if sup and sup != "manual":
-        step = _lib_call("kijito_supervised_down_step", sup, p)
+        step = _lib_call("kijito_supervised_down_step", sup, p, *(["armed"] if note else []))
         if not step:
             hint = _lib_call("kijito_restart_hint", sup, p)
             if hint:
-                step = ("Restarting it is the person's call: if someone is attending, tell them the one command (%s), "
+                step = ("%sRestarting it is the person's call: if someone is attending, tell them the one command (%s), "
                         "or run it if they approve the prompt; unattended, write \"inbox producer down\" in your report "
-                        "and do not run it." % hint)
+                        "and do not run it." % (note + " " if note else "", hint))
         if step:
             return "%s Until it runs again, do not re-arm this waiter; once it does, arm it again." % step
     step = (_lib_call("kijito_restart_hint", "manual", p) if sup else None) or _PERSON_STEP % shlex.quote(p)
-    return ("%s Until it runs, do not re-arm this waiter: peek at your mail with kijito_hive_inbox(persona=%s, "
-            "unread_only=true, mark_read=false) and carry on." % (step, json.dumps(p)))
+    return ("%s%s Until it runs, do not re-arm this waiter: peek at your mail with kijito_hive_inbox(persona=%s, "
+            "unread_only=true, mark_read=false) and carry on." % (note + " " if note else "", step, json.dumps(p)))
+
+
+def _not_running_advice(persona):
+    """What follows "nobody writes it": the same person's step as NO STREAM, and, with no supervisor, the words to
+    put in the report ("inbox not running", as the SessionStart hook says for a stream nobody writes)."""
+    p = persona or "<persona>"
+    advice = _no_stream_advice(persona)
+    if (_lib_call("kijito_supervisor_for", p) or "manual") == "manual":
+        advice = advice.replace(" Until it runs, do not re-arm",
+                                " Unattended, write \"inbox not running\" in your report. Until it runs, do not re-arm", 1)
+    return advice
+
+
+# How long a stream may go unwritten before "no producer in the process table" counts as no producer at all. Every
+# producer this package starts writes a heartbeat (the slowest, the systemd unit, every 900 s), so a live one touches
+# its stream at least every 15 minutes; 30 = twice that. The same figure as KIJITO_PRODUCER_QUIET_MIN in
+# kijito-persona-lib.sh (tests/inbox_wait_test.sh holds them equal).
+PRODUCER_QUIET_SECONDS = 30 * 60
+
+
+def _stream_recent(stream):
+    """True when the stream file was written in the last PRODUCER_QUIET_SECONDS (or the clock says the future)."""
+    try:
+        return time.time() - os.stat(stream).st_mtime < PRODUCER_QUIET_SECONDS
+    except OSError:
+        return False
 
 
 def _is_wake(line):
@@ -258,6 +341,24 @@ def main(argv=None):
         _say("kijito-inbox-wait: NO STREAM (%s) - the inbox producer is not running for %s, so nothing could "
              "ever wake you. %s"
              % (where, repr(persona) if persona else "this persona", _no_stream_advice(persona)))
+        return EXIT_NO_STREAM
+
+    # ⛔ A STREAM FILE IS NOT A PRODUCER (the fifth cold eval, 2026-12-16, stall 5). A stream left behind when a
+    # hand-started producer stopped at a logout or reboot exists, nothing writes it, and this waiter used to wait on
+    # it without a word (forever, or to --max-wait). Ask the process table, as kijito-inbox-start.sh and the
+    # self-test do (kijito_producer_covers): no running producer covers this persona -> exit 2, the same contract as
+    # NO STREAM. Only when the persona is known (passed, or the stream was resolved from it): with --events alone
+    # this waiter cannot tell whose stream it is. 2 = the process table could not be read: wait as before.
+    # ⛔ AND AN EMPTY PROCESS TABLE IS NOT A DEAD PRODUCER (a review, 2026-12-17): a pgrep that runs but cannot see the
+    # producer (Claude Code's Linux Bash sandbox, a PID namespace, hidepid, a container with the stream bind-mounted
+    # from the host) answers 1 too, and this waiter then told a healthy pane "inbox not running" every cycle. So it
+    # refuses only when the stream is ALSO quiet: not written for PRODUCER_QUIET_SECONDS, past two of the slowest
+    # heartbeat any producer this package starts writes (kijito_stream_recent in kijito-persona-lib.sh says which).
+    # A fresh stream with no producer in sight: wait as before, with no claim either way.
+    if persona and _lib_rc("kijito_producer_covers", persona, stream) == 1 and not _stream_recent(stream):
+        _say("kijito-inbox-wait: INBOX NOT RUNNING (%s) - the stream exists, but no running producer writes it for %r "
+             "(none in the process table, and the stream has not been written for %d min), so nothing could ever wake "
+             "you. %s" % (stream, persona, PRODUCER_QUIET_SECONDS // 60, _not_running_advice(persona)))
         return EXIT_NO_STREAM
 
     lock, holder = _take_lock(stream)

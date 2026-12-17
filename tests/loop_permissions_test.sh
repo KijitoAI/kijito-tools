@@ -393,19 +393,57 @@ if grep -q -- '--allow-loop' <<<"$out" \
    && ! grep -qF 'or run the pane in auto mode:' <<<"$out"; then
   grn "a plain install says the loop needs its commands allowed (--allow-loop), and auto mode only with its fallback to prompts"
 else red "plain install output (--allow-loop, auto mode's fallback): $out"; fi
+# denyInsteadOfPrompting is recommended PER LAUNCH (the fifth cold eval, stall 2): under permissions in
+# ~/.claude/settings.json it reaches every Claude Code session on the machine, and the installer and README used
+# to put it there with no word about that. Claude Code also takes it from --settings, and claude-armed.sh passes
+# its arguments on.
+PERLAUNCH="~/.claude/claude-armed.sh --settings '{\"permissions\":{\"denyInsteadOfPrompting\":true}}'"
 for o in plain allow; do
   if [ "$o" = plain ]; then f=$flat; else f=$(tr '\n' ' ' <<<"$out_allow" | tr -s ' '); fi
-  grep -qF 'For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or "denyInsteadOfPrompting": true under permissions in ~/.claude/settings.json' <<<"$f" \
+  grep -qF 'For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or with "denyInsteadOfPrompting": true (Claude Code 2.1.319 or later) passed for that launch only:' <<<"$f" \
+    && grep -qF "$PERLAUNCH" <<<"$f" \
     && grep -qF 'anything not allowed is then refused instead of waited on' <<<"$f" \
-    && grn "$o install: for a days-long pane, the allow list with dontAsk or denyInsteadOfPrompting" \
-    || red "$o install: no dontAsk / denyInsteadOfPrompting recommendation: $f"
+    && grep -qF 'Under permissions in ~/.claude/settings.json it would apply to every Claude Code session you run on this machine' <<<"$f" \
+    && ! grep -qF '"denyInsteadOfPrompting": true under permissions in ~/.claude/settings.json (' <<<"$f" \
+    && grn "$o install: for a days-long pane, dontAsk or denyInsteadOfPrompting per launch (--settings); user settings would reach every session" \
+    || red "$o install: no per-launch denyInsteadOfPrompting recommendation: $f"
 done
+python3 - "$REPO/README.md" "$PERLAUNCH" <<'PY' && grn "README: denyInsteadOfPrompting per launch with --settings, and what the user-settings form does to every session" \
+  || red "README: the per-launch denyInsteadOfPrompting paragraph is missing or incomplete"
+import sys
+s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
+need = ["`\"denyInsteadOfPrompting\": true` passed for that launch only", sys.argv[2], "Claude Code 2.1.319 or later",
+        "from user or managed settings or from `--settings`",
+        "Under `permissions` in `~/.claude/settings.json` it would apply to every Claude Code session you run on this machine",
+        "a call that would have prompted is denied instead"]
+miss = [n for n in need if n not in s]
+bad = "(Claude Code 2.1.319 or later, in your user settings)" in s
+if miss or bad:
+    print("missing:", miss, "old wording:", bad, file=sys.stderr); sys.exit(1)
+PY
+# ...and the command as a person types it reaches claude with the JSON intact, after claude-armed.sh inserts its
+# --session-id: the shell's quoting, then the launcher's argument handling, then a stand-in claude's argv.
+mkdir -p "$T/argv-bin"
+printf '#!/usr/bin/env bash\nfor a in "$@"; do printf "%%s\\0" "$a"; done > "%s/out/claude-argv"\n' "$T" > "$T/argv-bin/claude"; chmod +x "$T/argv-bin/claude"
+cmd=${PERLAUNCH/\~\/.claude\/claude-armed.sh/bash \"\$ARMED\"}
+rm -f "$T/out/claude-argv"
+(cd "$T/proj" && env -u TMUX -u TMUX_PANE -u WTMUX_PANE -u KIJITO_REMOTE_CONTROL ARMED="$SD/claude-armed.sh" HOME="$T/h" \
+   PATH="$T/argv-bin:/usr/bin:/bin:${PATH}" KIJITO_LC_DIR="$T/lc-argv" KIJITO_ARMED_OUTSIDE_TMUX=1 KIJITO_HEARTBEAT=0 \
+   bash -c "$cmd" >/dev/null 2>&1)
+python3 - "$T/out/claude-argv" <<'PY' && grn "the per-launch command reaches claude as --settings and one intact JSON argument (after --session-id)" \
+  || red "the per-launch command's argv: $(tr '\0' ' ' < "$T/out/claude-argv" 2>/dev/null)"
+import json, sys
+a = open(sys.argv[1], "rb").read().decode().split("\0")[:-1]
+i = a.index("--settings")
+ok = a[0] == "--session-id" and json.loads(a[i + 1]) == {"permissions": {"denyInsteadOfPrompting": True}}
+sys.exit(0 if ok else 1)
+PY
 # The list is the LOOP's, not the work's (the fourth cold eval, stall 1): with only these rules a default-mode pane
 # stops on the first edit or test run of its task, and under dontAsk or denyInsteadOfPrompting every one of them is
 # refused. The installer (with and without --allow-loop) and the README say so, and name the ways out.
 for o in plain allow; do
   if [ "$o" = plain ]; then f=$flat; else f=$(tr '\n' ' ' <<<"$out_allow" | tr -s ' '); fi
-  grep -qF "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits, its test and build commands), or --permission-mode acceptEdits (or auto mode) together with \"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused, so a pane with only the loop's rules refuses every edit its work needs." <<<"$f" \
+  grep -qF "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits, its test and build commands), or --permission-mode acceptEdits (or auto mode) together with \"denyInsteadOfPrompting\": true. With only the loop's rules, under dontAsk every edit its work needs is refused; with denyInsteadOfPrompting only a call that would otherwise prompt is refused: every edit in Manual mode, none inside the working directory under acceptEdits, and in auto mode what the classifier does not approve." <<<"$f" \
     && grn "$o install: the loop's rules are not the work's (its own rules, or acceptEdits/auto with denyInsteadOfPrompting)" \
     || red "$o install: no 'the loop, not the work' paragraph: $f"
 done
@@ -417,8 +455,10 @@ p = s.split("**The list lets the loop run, not the work.**", 1)
 ok = len(p) == 2
 t = p[1].split("```", 1)[0] if ok else ""
 need = ["`--allow-loop`", "`Edit`", "`Bash(npm test)`", "`--permission-mode acceptEdits`", "auto mode",
-        '`"denyInsteadOfPrompting": true`', "Under `dontAsk` or `denyInsteadOfPrompting`", "refused rather than asked",
-        "refuses every edit its work needs", "its test and build commands still need rules"]
+        '`"denyInsteadOfPrompting": true`', "under `dontAsk` every call that would prompt is refused, so it refuses every edit",
+        "with `denyInsteadOfPrompting` only a call that would otherwise prompt is refused, so in Manual mode it refuses every edit too",
+        "under `acceptEdits` the edits inside the working directory go ahead",
+        "in auto mode what the classifier approves goes ahead and the rest is refused", "its test and build commands still need rules"]
 miss = [n for n in need if n not in t]
 if miss: print("missing:", miss)
 sys.exit(0 if ok and not miss else 1)
@@ -446,6 +486,7 @@ src = {
     "snippet": rd(cl + "/CLAUDE.md.snippet"),
     "kijito-start": rd(cl + "/skills/kijito-start/SKILL.md"),
     "kijito-qa-memory": rd(cl + "/skills/kijito-qa-memory/SKILL.md"),
+    "kijito-recall": rd(cl + "/skills/kijito-recall/SKILL.md"),
     "hook(no stream)": rd(out_dir + "/hook-nostream.txt"),
     "hook(stream, no producer)": rd(out_dir + "/hook-stream.txt"),
     "hook(stream, producer up)": rd(out_dir + "/hook-stream-up.txt"),
@@ -519,7 +560,7 @@ python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" > "$T/out/e.txt"; 
 while IFS= read -r l; do echo "  $l"; done < "$T/out/e.txt"
 pass=$((pass + $(grep -c '^ok ' "$T/out/e.txt"))); fail=$((fail + $(grep -c '^FAIL ' "$T/out/e.txt")))
 [ "$rc" = 0 ] || [ "$(grep -c '^FAIL ' "$T/out/e.txt")" -gt 0 ] || red "the MCP check exited $rc with no FAIL line"
-for t in kijito_dream kijito_remember_batch kijito_get_batch; do
+for t in kijito_dream kijito_remember_batch kijito_get_batch kijito_guide; do
   miss=""
   for p in mcp__kijito__ mcp__plugin_kijito_kijito__ mcp__claude_ai_Kijito_ai__; do
     jq -e --arg r "$p$t" '.allow | index($r) != null' "$RULES" >/dev/null || miss="$miss $p$t"
@@ -531,6 +572,15 @@ python3 - "$REPO/README.md" <<'PY' && grn "the README says kijito_dream is there
 import sys
 s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
 sys.exit(0 if "`kijito_dream` is there because the Kijito server's own instructions" in s and "`memory.dream`" in s else 1)
+PY
+# kijito_guide (the fifth cold eval's UNVERIFIED item, verified by river): the Kijito server's MCP instructions
+# point an agent to kijito_guide(topic=...) and kijito-recall names it, so an armed pane may call it. Read-only.
+python3 - "$REPO/README.md" <<'PY' && grn "the README says why kijito_guide is allowed (the server's own instructions; kijito-recall; read-only)" \
+  || red "the README does not say why kijito_guide is allowed"
+import sys
+s = " ".join(open(sys.argv[1]).read().split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0].split())
+sys.exit(0 if "`kijito_guide` is there for the same reason as `kijito_dream`: the Kijito server's own instructions point an agent to it" in s
+         and "It only reads the guide." in s else 1)
 PY
 # Controls: the check must fail for a new mention with no rule, for a wildcard, and for a prefix rule.
 out=$(python3 "$T/mcp.py" "$RULES" "$REPO/README.md" "$T/out" "$CL" 'TEXT:then run `kijito_goals(persona="<P>")`'); rc=$?

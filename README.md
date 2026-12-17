@@ -44,13 +44,30 @@ window in use. The picture is rendered from the script's real output by
 `scripts/render-statusline-svg.py`, and a test fails if the two disagree.
 
 The context figure is green below 60%, yellow from 60% (the recycle target: recycle at the next clean
-stopping point) and red from 70% (past it). The window is the one Claude Code passes the status line
-(`context_window.context_window_size`). The status line also records it for the session, in
-`~/.claude/.lifecycle/ctx-window.<session id>`, because that is where `myctx.sh` reads it: the
-transcript `myctx.sh` reads holds token counts but not the window size. It also records the figure itself,
-`<used tokens> <window>` in `~/.claude/.lifecycle/ctx-used.<session id>`, but only when Claude Code passed it
-the window, so never over an assumed one; the recycle hint (see [Self-clear gate](#self-clear-gate)) reads
-it. Without that record (no
+stopping point) and red from 70% (past it). It is a share of Claude Code's auto-compact window, when the
+status line can tell, and of the model's whole window otherwise. Claude Code passes the status line the
+model's window (`context_window.context_window_size`, its maximum) and, since Claude Code 2.1.336,
+`context_window.used_percentage` as a share of the auto-compact window (of the maximum when auto-compact is off,
+and of the maximum on earlier versions). Claude Code compacts a little before that window: "On `auto` at 400K,
+compaction runs at about 367K tokens" ([model configuration](https://code.claude.com/docs/en/model-config)). No
+field names the window, so the status line works it out, `total_input_tokens * 100 / used_percentage`, and shows
+both: `ctx 220k/400k (55%) · 1m max` on a 1M model on `auto`, whose auto-compact window is 400K (60% of it is
+240K, well before the compaction). It does that from 10% up, because a
+whole-number percentage is too coarse below it (at 8% it can be 6% off; from 10% at most 5%, and under 1% by
+the recycle target), it never goes past the maximum (and reads a window within that rounding error of the
+maximum as the maximum), and under 10% (after a compaction, say), or when
+`used_percentage` is missing or null (the docs say it "may be `null` early in the session"), it keeps the window
+it last worked out for the session. Until it has worked one out, and on a Claude Code before 2.1.336, the figure
+is of the maximum, as before.
+
+The status line also records the windows for the session, in `~/.claude/.lifecycle/ctx-window.<session id>`
+(the maximum, then the auto-compact window when it knows one), because that is where `myctx.sh` reads them: the
+transcript `myctx.sh` reads holds token counts but not the window size. So `myctx.sh`, the recycle hint and
+`self-clear.sh`'s log line all use the figure the status line shows. Where it has no auto-compact window for a
+window over 200k, `myctx.sh` says its figure is of the model's maximum. It also records the figure itself,
+`<used tokens> <window>` in `~/.claude/.lifecycle/ctx-used.<session id>` (`<used> <auto-compact window>
+<maximum>` when the two differ), but only when Claude Code passed it the window, so never over an assumed one;
+the recycle hint (see [Self-clear gate](#self-clear-gate)) reads it. Without that record (no
 kijito-tools status line, or a headless `claude -p`), `myctx.sh` uses `CTX_WINDOW` if you set it, and
 otherwise assumes 1,000,000 tokens. It does not pass that off as a measurement: its output line then
 ends `[window ASSUMED, not measured: on a 200k window this is N%]`, and stderr says why nothing recorded
@@ -76,11 +93,15 @@ the Kijito connector plus three short skills: `kijito-catch-up` and `kijito-save
 up from memory at the start of a conversation and save decisions, preferences and finished work as they
 come up, and `kijito-qa-gate`, which checks work in adversarial passes until two in a row find nothing. One install on your claude.ai account works in chat, Cowork and Claude Code.
 
-1. In claude.ai or the desktop app: **Customize > Plugins > Add > Add marketplace**, enter
-   `KijitoAI/kijito-tools`, then install **Kijito**. In Claude Code, Kijito is in Anthropic's built-in
-   plugin directory: `claude plugin install kijito@anthropic-plugin-directory`. (This repo is also a
+1. In claude.ai or the desktop app: **Customize > Plugins**, then add **Kijito** where it is listed (Anthropic's
+   plugin directory), or **Add > Add marketplace**, enter `KijitoAI/kijito-tools`, then add **Kijito**. Either
+   way it is saved to your claude.ai account, so it reaches Claude Code too: it downloads as `kijito@synced` the
+   next time you start Claude Code signed in with that account (Claude Code 2.1.273 or later; not in a session
+   whose credential comes from `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` or an `apiKeyHelper` instead
+   of that sign-in), and loads after `/reload-plugins` in that session or at the next start. From the shell instead, this repo is a Claude Code
    marketplace: `claude plugin marketplace add KijitoAI/kijito-tools`, then
-   `claude plugin install kijito@kijito-tools`. The plugin id names the marketplace it came from.)
+   `claude plugin install kijito@kijito-tools` (the id is the plugin's name, `@`, the marketplace's name), then
+   start a new session or run `/reload-plugins` in an open one.
 2. Open the plugin's **Connectors** tab and connect Kijito (in Claude Code: `/mcp`, then sign in); it
    signs in with your Kijito account. No account yet: https://kijito.ai/signup.
 3. Start a conversation and ask Claude to "set up Kijito". In Cowork and Claude Code you can also type
@@ -136,8 +157,10 @@ There are two ways in; use one:
   ```
 
   Then restart Claude Code, type `/mcp`, choose `kijito` and sign in with your Kijito account. Or use the
-  Kijito plugin, `claude plugin install kijito@anthropic-plugin-directory`, then `/mcp` to sign in (see
-  [the plugin](#claude-app-chat--cowork-plugin)).
+  Kijito plugin: add it on claude.ai (it reaches Claude Code as `kijito@synced` when Claude Code starts signed
+  in with that account), or from the shell `claude plugin marketplace add KijitoAI/kijito-tools`, then
+  `claude plugin install kijito@kijito-tools`; then start a new session (or run `/reload-plugins` in an open
+  one), and `/mcp` to sign in (see [the plugin](#claude-app-chat--cowork-plugin)).
 - **A pane that runs unattended (the self-clear loop): an API key.** Nobody is there to sign in again.
   Create a key on https://kijito.ai/account (API keys) and tick all four scopes the loop needs:
   `memory.read`, `memory.write`, `memory.curate` and `memory.dream`. The memory pass corrects and fades
@@ -339,13 +362,19 @@ re-armed. The SessionStart hook and the `kijito-start` skill instead have the ag
 `run_in_background`. It blocks until the first wake-worthy event, prints it and exits; background Bash
 has no time limit, and the exit is what wakes the session. The agent re-arms it first and then reads the
 inbox, so mail that arrives in between is in that read. A source-DOWN alert that recovers within
-`--grace` seconds (default 600) wakes nobody; `--grace 0` wakes on every alert. Exit `2` means no stream
-(nothing is collecting the persona's mail; with a supervisor the line names its restart command as your call,
+`--grace` seconds (default 600) wakes nobody; `--grace 0` wakes on every alert. Exit `2` means no stream, or,
+when it knows the persona, a stream that no running producer covers, by the process table, as the self-test
+asks, and that has not been written for 30 minutes (so nothing is collecting the persona's mail; with a supervisor the line names its restart command as your call,
 and with none it says that starting one is your step; either way the agent does not re-arm until it runs), and
-`4` means another waiter already watches the stream.
+`4` means another waiter already watches the stream. Every producer kijito-tools starts writes a heartbeat into its
+stream at least every 15 minutes, so a stream written in the last 30 is waited on as usual even when the process
+table shows no producer: a sandbox or a container can hide it.
 
 Three hops, and the verdict names the one that broke: **producer** (a producer runs *and covers this
-persona*, not a sibling's) · **stream** (the message actually lands in this persona's event file) ·
+persona*, not a sibling's: asked of the process table, never of the stream file alone, which outlives a producer
+that stopped; it fails when no producer is visible and the stream has not been written for 30 minutes, and where
+no producer is visible, or the process table cannot be read, beside a stream written in the last 30 minutes, it
+prints `??` and says the process table could not confirm the producer) · **stream** (the message actually lands in this persona's event file) ·
 **consumer** (something wake-capable is attached and would be re-invoked).
 
 Exit codes are the answer: `0` WORKING · `1` NOT WORKING / PARTIAL · `2` COULD NOT MEASURE (no
@@ -462,7 +491,8 @@ context window (`myctx.sh`), at a clean stopping point. One number everywhere: t
 heartbeat's nudge, the recycle hint and the status line's yellow all mean that 60%.
 
 The agent does not have to remember to measure on its own. On an armed pane, a PostToolUse hook
-(`recycle-hint.sh`, installed with the others) reads the figure the kijito-tools status line recorded, and
+(`recycle-hint.sh`, installed with the others) reads the figure the kijito-tools status line recorded (a share
+of Claude Code's auto-compact window, when the status line can tell; see [The status line](#the-status-line)), and
 after the first tool call that finds it at or past the target it adds one line to the agent's context: measure
 with `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and then `self-clear.sh`. Once
 per crossing: after a compaction brings the figure back under the target, the next crossing gets one line
@@ -505,8 +535,9 @@ To stop all autonomous sending and clearing, create the file `~/.claude/.lifecyc
 ## Unattended panes: permissions
 
 After every `/clear` an armed pane runs commands by itself: the catch-up skill, the inbox waiter, the
-context check, the memory pass and `self-clear.sh`. In Claude Code's default mode each one waits for an
-approval unless a rule allows it, and nobody is there to give it: the heartbeat never types into a menu,
+context check, the memory pass and `self-clear.sh`. In Manual mode each one waits for an approval unless a
+rule allows it (auto mode, too, goes back to asking after repeated blocks, below), and nobody is there to give
+it: the heartbeat never types into a menu,
 and an approval prompt is a menu (after a quiet window the lifecycle log shows `HEARTBEAT_SKIP … shows an
 interactive menu`). **So the loop needs one of these, or the first prompt after a `/clear` stops the pane:**
 
@@ -514,18 +545,32 @@ interactive menu`). **So the loop needs one of these, or the first prompt after 
   yourself, or run the installer again with `--allow-loop` (`npx kijito-tools --allow-loop`), which backs
   up `settings.json` and appends exactly these rules to `permissions.allow`, keeping yours. Without that
   flag the installer writes no permission rules.
-- **Auto mode**: `~/.claude/claude-armed.sh --permission-mode auto` (where your plan has it). A
-  classifier reviews each action instead of prompting; it can still refuse one, and it falls back to
+- **Auto mode**: recent Claude Code versions start interactive terminal sessions in auto mode unless a
+  settings file sets another `defaultMode` or turns auto mode off, or auto mode is not available to the session
+  (Claude Code's [permission modes](https://code.claude.com/docs/en/permission-modes) docs name v2.1.283, and,
+  for organizations with the HIPAA configuration, v2.1.326); `~/.claude/claude-armed.sh --permission-mode auto`
+  asks for it either way. A classifier reviews each action instead of prompting; it can still refuse one, and it falls back to
   prompts: per Claude Code's
   [permission modes](https://code.claude.com/docs/en/permission-modes) documentation, if the classifier
   blocks an action 3 times in a row or 20 times in total, auto mode pauses and Claude Code resumes
   prompting. So on its own auto mode can still leave an unattended pane waiting on an answer.
 
-**For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk` or
-`"denyInsteadOfPrompting": true` under `permissions`.** Either one refuses what is not allowed instead of
-asking, so nothing can wait on a prompt and the loop runs because the list allows it (without the list,
-they refuse the loop's own commands too). `denyInsteadOfPrompting` (Claude Code 2.1.319 or later, in your
-user settings) also works alongside auto mode: what auto mode would fall back to asking about is refused.
+**For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk`, or
+with `"denyInsteadOfPrompting": true` passed for that launch only:**
+
+```bash
+~/.claude/claude-armed.sh --settings '{"permissions":{"denyInsteadOfPrompting":true}}'
+```
+
+Either one refuses what is not allowed instead of asking, so nothing can wait on a prompt and the loop runs
+because the list allows it (without the list, they refuse the loop's own commands too).
+`denyInsteadOfPrompting` needs Claude Code 2.1.319 or later, and Claude Code takes it from user or managed
+settings or from `--settings`; `claude-armed.sh` passes its arguments to `claude`, so the armed pane alone gets
+it. It also works alongside auto mode: what auto mode would fall back to asking about is refused. Under
+`permissions` in `~/.claude/settings.json` it would apply to every Claude Code session you run on this machine,
+not only armed panes: in each of them a call that would have prompted is denied instead, and Claude Code leaves
+out `AskUserQuestion`, `EnterPlanMode` and `ExitPlanMode`
+([settings reference](https://code.claude.com/docs/en/settings-reference#permissions-denyinsteadofprompting)).
 Avoid `bypassPermissions` outside an isolated machine. `claude-armed.sh` passes its arguments to
 `claude`, so any `--permission-mode` works there. Read Claude Code's permission documentation before you
 widen anything.
@@ -535,8 +580,11 @@ commands. The work you give the pane needs permissions of its own: rules for wha
 file edits, its test command such as `Bash(npm test)`, its build), or a mode that allows edits, used together
 with `"denyInsteadOfPrompting": true`: `--permission-mode acceptEdits` (file edits, and common filesystem
 commands such as `mkdir`, `mv` and `cp`, inside the working directory; its test and build commands still
-need rules) or auto mode. Under `dontAsk` or `denyInsteadOfPrompting`, anything no rule or mode allows is
-refused rather than asked, so a pane with only the loop's rules refuses every edit its work needs.
+need rules) or auto mode. What a pane with only the loop's rules does with its work's edits depends on the
+mode: under `dontAsk` every call that would prompt is refused, so it refuses every edit; with
+`denyInsteadOfPrompting` only a call that would otherwise prompt is refused, so in Manual mode it refuses every
+edit too, under `acceptEdits` the edits inside the working directory go ahead (its test and build commands are
+refused without rules), and in auto mode what the classifier approves goes ahead and the rest is refused.
 
 ```json
 {
@@ -563,6 +611,7 @@ refused rather than asked, so a pane with only the loop's rules refuses every ed
       "mcp__kijito__kijito_fade",
       "mcp__kijito__kijito_get",
       "mcp__kijito__kijito_get_batch",
+      "mcp__kijito__kijito_guide",
       "mcp__kijito__kijito_hive_claim",
       "mcp__kijito__kijito_hive_inbox",
       "mcp__kijito__kijito_hive_release",
@@ -580,6 +629,7 @@ refused rather than asked, so a pane with only the loop's rules refuses every ed
       "mcp__plugin_kijito_kijito__kijito_fade",
       "mcp__plugin_kijito_kijito__kijito_get",
       "mcp__plugin_kijito_kijito__kijito_get_batch",
+      "mcp__plugin_kijito_kijito__kijito_guide",
       "mcp__plugin_kijito_kijito__kijito_hive_claim",
       "mcp__plugin_kijito_kijito__kijito_hive_inbox",
       "mcp__plugin_kijito_kijito__kijito_hive_release",
@@ -597,6 +647,7 @@ refused rather than asked, so a pane with only the loop's rules refuses every ed
       "mcp__claude_ai_Kijito_ai__kijito_fade",
       "mcp__claude_ai_Kijito_ai__kijito_get",
       "mcp__claude_ai_Kijito_ai__kijito_get_batch",
+      "mcp__claude_ai_Kijito_ai__kijito_guide",
       "mcp__claude_ai_Kijito_ai__kijito_hive_claim",
       "mcp__claude_ai_Kijito_ai__kijito_hive_inbox",
       "mcp__claude_ai_Kijito_ai__kijito_hive_release",
@@ -613,19 +664,21 @@ refused rather than asked, so a pane with only the loop's rules refuses every ed
 }
 ```
 
-The MCP rules name, one by one, the 17 Kijito tools the loop's skills, hook and snippet name
+The MCP rules name, one by one, the 18 Kijito tools the loop's skills, hook and snippet name
 (`kijito_browse`, `kijito_correct`, `kijito_dream`, `kijito_fade`, `kijito_get`, `kijito_get_batch`,
-`kijito_hive_claim`, `kijito_hive_inbox`, `kijito_hive_release`, `kijito_persona`, `kijito_presence`,
+`kijito_guide`, `kijito_hive_claim`, `kijito_hive_inbox`, `kijito_hive_release`, `kijito_persona`, `kijito_presence`,
 `kijito_recall`, `kijito_recent`, `kijito_remember`, `kijito_remember_batch`, `kijito_startup`,
 `kijito_update`), each under the three usual connections: a server named `kijito` (`mcp__kijito__`), the
 Kijito plugin (`mcp__plugin_kijito_kijito__`), and the claude.ai connector (`mcp__claude_ai_Kijito_ai__`). If
-you gave your Kijito server another name, add the same 17 rules under that name
+you gave your Kijito server another name, add the same 18 rules under that name
 (`mcp__<that name>__kijito_startup` and so on), never `mcp__<that name>__*`. `kijito_dream` is there because
 the Kijito server's own instructions, which every connected client receives, end a session's wrap-up with it
 ("then `kijito_dream` to consolidate"), so an agent finishing its memory pass may call it; `kijito-qa-memory`
 names it as optional. It runs with the key's `memory.dream` scope. `kijito_remember_batch` and
 `kijito_get_batch` are the several-at-once forms of `kijito_remember` and `kijito_get`, for a memory pass
-that writes or reads many.
+that writes or reads many. `kijito_guide` is there for the same reason as `kijito_dream`: the Kijito server's own
+instructions point an agent to it (`kijito_guide(topic="<tool name>")` for a tool's full parameters, and the
+`setup` and `start` topics), and `kijito-recall` names it. It only reads the guide.
 
 **Two things to know before you add them.** These rules apply to every Claude Code session on this
 machine, not only to armed panes: `~/.claude/settings.json` is read by all of them. And
@@ -648,7 +701,7 @@ the agent to run, and the rule that allows it:
 | writing `./.kijito_persona` | hook (no marker yet) | `Edit(./.kijito_persona)` |
 | the `kijito-start` skill | the post-`/clear` prompt, snippet | `Skill(kijito-start)`, `Skill(kijito-start *)` |
 | the `kijito-qa-memory` skill | snippet, heartbeat nudge | `Skill(kijito-qa-memory)`, `Skill(kijito-qa-memory *)` |
-| the 17 Kijito tools above (`kijito_startup`, `kijito_persona`, `kijito_hive_inbox`, `kijito_remember`, …) | both skills, hook, snippet; `kijito_dream` also the Kijito server's own instructions | `mcp__kijito__kijito_startup`, `mcp__kijito__kijito_persona`, `mcp__kijito__kijito_hive_inbox`, `mcp__kijito__kijito_remember` and the rest of the MCP rules above (one per tool and connection) |
+| the 18 Kijito tools above (`kijito_startup`, `kijito_persona`, `kijito_hive_inbox`, `kijito_remember`, …) | the skills, hook, snippet; `kijito_dream` and `kijito_guide` also the Kijito server's own instructions | `mcp__kijito__kijito_startup`, `mcp__kijito__kijito_persona`, `mcp__kijito__kijito_hive_inbox`, `mcp__kijito__kijito_remember` and the rest of the MCP rules above (one per tool and connection) |
 
 Needs no rule: starting the cold-boot subagent (the Agent tool), and read-only commands inside the
 working directory (`git log`, `cat`, `grep`). Left out on purpose, so they still ask (or are refused under
@@ -657,7 +710,8 @@ and the producer survives `/clear`, so the loop never needs it; every text the a
 as the person's step), `ps -eo pid,etime,command |
 grep …` and `kill <pid>` for stacked inbox consumers, restarting the inbox producer (`systemctl --user …`,
 `launchctl kickstart …`; that is the person's call: attended, the agent tells them the command or runs it with
-their approval, and unattended it writes `inbox producer down` in its report and carries on), and writing the
+their approval, and unattended it writes `inbox producer down` in its report and carries on; an armed pane is told
+that it counts as unattended unless you type to it), and writing the
 project `CLAUDE.md` (optional: the current-state note is
 designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too).
 Every Kijito tool the loop does not name still asks too, and these five on purpose: `kijito_admin`
@@ -670,6 +724,21 @@ write them (`~/.claude/...`); if your agent runs a script by its full path, add 
 path. A trailing ` *` also matches the bare command, and a command joined with `&&` needs every part
 allowed.
 
+**On a 1M-window model the loop recycles before Claude Code compacts, near 400K, not at 60% of 1M.** On
+current models with a native 1M window (the Fable models, Sonnet 5 and later, Haiku 5.5, and Opus 4.7 and
+later), Claude Code's default auto-compact window, `auto`, is 400K, so a session compacts near 400K tokens:
+"On `auto` at 400K, compaction runs at about 367K tokens" (Claude Code's
+[model configuration](https://code.claude.com/docs/en/model-config) docs). The loop measures against the
+auto-compact window (see [The status line](#the-status-line); it needs Claude Code 2.1.336 or later to tell what
+it is) and recycles at about 60% of it, about 240K on `auto`, well before the compaction. To give an armed pane the full window, launch it with
+`~/.claude/claude-armed.sh --autocompact 1M` (`claude-armed.sh` passes its arguments to `claude`; the flag needs
+Claude Code 2.1.221 or later and takes 100K or more): it sets a 1M auto-compact window for that session only,
+without changing your saved settings. The docs put compaction on a 1M window at about 967K tokens (said of
+`/autocompact 1M`). It costs a longer session, and larger requests, before each recycle. Claude Code also
+compacts a conversation left idle: idle compaction is on by default, and a session idle for about an hour past
+200K tokens (the default threshold) can compact below the window you set; after any compaction an armed pane
+measures again and recycles only at the target. The installer never changes your compaction settings.
+
 ## Troubleshooting the self-clear loop
 
 - **It never clears.** Most often the agent never measured: the recycle starts only when the agent runs
@@ -680,13 +749,18 @@ allowed.
   status`), that the measured context has reached the target (if `myctx.sh` says the window is ASSUMED,
   see [The status line](#the-status-line)), and the lifecycle log
   (`grep SELFCLEAR ~/.claude/.lifecycle/lifecycle.log`) for a refused clear and its reason.
-- **It compacted instead of clearing.** The context filled up before the agent measured: the loop recycles
-  at about 60%, well before Claude Code compacts. On an armed pane the catch-up after the compaction (the
-  SessionStart hook's text and the prompt it types) says so and tells the agent to measure now with
-  `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and `self-clear.sh`. If it
-  keeps happening, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`, and whether the
-  recycle hint spoke before the compaction (`grep CTXHINT ~/.claude/.lifecycle/lifecycle.log`): it needs the
-  kijito-tools status line, which records the measured figure it reads.
+- **It compacted instead of clearing.** A compaction is not always a missed measure. On a 1M-window model
+  Claude Code's auto-compact window is 400K by default, and it compacts a little before it (about 367K): the
+  loop measures against that window once the status line can tell what it is (Claude Code 2.1.336 or later), and
+  before that `myctx.sh` says its figure is of the
+  model's maximum (see [On a 1M-window model](#unattended-panes-permissions) under Unattended panes). Claude Code
+  also compacts a conversation left idle for about an hour once it is past 200K tokens. On an armed pane the
+  catch-up after a compaction (the SessionStart hook's text and the prompt it types) tells the agent to measure
+  now with `~/.claude/myctx.sh` and, only if the figure is at or past the target, to run the memory pass and
+  `self-clear.sh` at the next clean boundary; under it, it carries on. If the context keeps filling up before a
+  recycle, check the snippet's "When to measure" rule is in `~/.claude/CLAUDE.md`, and whether the recycle hint
+  spoke before the compaction (`grep CTXHINT ~/.claude/.lifecycle/lifecycle.log`): it needs the kijito-tools
+  status line, which records the measured figure it reads.
 - **It is stuck on a permission prompt.** Answer it, then add a rule so it does not stop there again. If it
   is one of the loop's own commands, that is the list under [Unattended panes](#unattended-panes-permissions)
   (or run the installer with `--allow-loop`). If it is the work's (an edit, its tests, its build), the loop's
@@ -706,8 +780,9 @@ allowed.
   installed, and it is not running. Restarting it is your call, since the loop's allow list leaves
   `systemctl --user …` and `launchctl kickstart …` to prompt on purpose: run the command the agent names
   (`launchctl kickstart -k gui/$(id -u)/com.kijito.inbox-monitor`, or
-  `systemctl --user restart kijito-inbox-monitor@<name>`), or approve it when the agent asks. Meanwhile the
-  agent peeks at its mail itself and carries on.
+  `systemctl --user enable --now kijito-inbox-monitor@<name>`), or approve it when the agent asks. On an armed
+  pane the agent does not ask: it counts as unattended unless you type to it. Meanwhile the agent peeks at its
+  mail itself and carries on.
 - **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
   of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
   `~/.claude/arm-session.sh --pane %N off`; run by the claude in another pane, whose own pane was not

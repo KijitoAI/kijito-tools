@@ -148,6 +148,27 @@ check_installer() {
 echo "installer mode checks (settings.json must stay owner-only):"
 check_installer "$REPO/install.sh" "install.sh"
 
+# ── TWO RUNS IN THE SAME SECOND KEEP THE ORIGINAL (the fifth cold eval, 2026-12-16, "Docs vs code"). The backup was
+# named settings.json.bak.<YYYYmmddHHMMSS>, so a second run in the same second (the install, then --allow-loop)
+# wrote its backup over the first: the only backup left held the file after the first run, and the original was
+# gone. A `date` that always answers the same second makes "the same second" certain rather than a race.
+echo
+echo "two installs in the same second:"
+st="$(mktemp -d)"; mkdir -p "$st/home/.claude" "$st/bin"
+printf '#!/bin/sh\ncase "$*" in "+%%Y%%m%%d%%H%%M%%S") echo 20261216120000 ;; *) exec /bin/date "$@" ;; esac\n' > "$st/bin/date"
+chmod +x "$st/bin/date"
+orig='{"env":{"MY_OWN":"original-value"},"permissions":{"allow":["Bash(npm test)"]}}'
+printf '%s\n' "$orig" > "$st/home/.claude/settings.json"; chmod 0600 "$st/home/.claude/settings.json"
+( HOME="$st/home" PATH="$st/bin:$PATH" bash "$REPO/install.sh" --allow-branch >/dev/null 2>&1 )
+( HOME="$st/home" PATH="$st/bin:$PATH" bash "$REPO/install.sh" --allow-branch --allow-loop >/dev/null 2>&1 )
+nb=$(ls "$st/home/.claude"/settings.json.bak.* 2>/dev/null | grep -c .)
+kept=""; for b in "$st/home/.claude"/settings.json.bak.*; do [ "$(cat "$b" 2>/dev/null)" = "$orig" ] && kept=$b; done
+[ "$nb" = 2 ] && grn "two runs in the same second leave two backups" || red "two runs in the same second left $nb backup(s): $(ls "$st/home/.claude" | grep bak | tr '\n' ' ')"
+[ -n "$kept" ] && grn "one of them is the ORIGINAL file ($(basename "$kept"))" || red "the original settings.json is in no backup (the second run overwrote the first)"
+m=""; [ -n "$kept" ] && m=$(for b in "$st/home/.claude"/settings.json.bak.*; do mode_of "$b"; done | sort -u | tr '\n' ' ')
+[ "$m" = "600 " ] && grn "both backups are 0600" || red "backup modes: '$m'"
+rm -rf "$st"
+
 # --- mutation: prove the checks above are capable of failing ---------------------------------
 #
 # ⚠️ WITHOUT THIS, A GREEN RUN IS UNINTERPRETABLE. If the assertions were mis-wired — wrong path,

@@ -40,14 +40,24 @@ f=$(find "$HOME/.claude/projects" -name "$sid.jsonl" 2>/dev/null | head -1)
 #   3. else 1,000,000, with a note on stderr saying it is assumed.
 # On a 1M session all three agree, so its figure is unchanged. On a 200k session step 1 or 2 turns
 # "15% of 1000k" into "75% of 200k", which is the number the recycle target is about.
-win=""
+# ⛔ AND THE WINDOW IS THE AUTO-COMPACT WINDOW when the status line could tell (line 2 of the record; see
+# statusline-context.sh's header): on a 1M model on `auto` it is 400K, and compaction runs a little before it
+# (about 367K), so 60% of the 1M maximum lies past the compaction (the fifth cold eval, stall 1). The status line,
+# recycle-hint.sh and this script then divide by the same window, so self-clear.sh, which logs this figure, logs
+# the one the status line showed. The free figure is what is left IN THAT WINDOW, not before compaction, which
+# comes a little sooner (a review, 2026-12-17).
+win=""; cwin=""; maxw=""
 case "$sid" in *[!A-Za-z0-9_-]*) ;; *)
   rec="${KIJITO_LC_DIR:-$HOME/.claude/.lifecycle}/ctx-window.$sid"
   if [ -r "$rec" ]; then
     w=$(head -n1 "$rec" 2>/dev/null | tr -d '[:space:]')
     case "$w" in ''|*[!0-9]*) ;; *) [ "$w" -gt 0 ] 2>/dev/null && win=$w ;; esac
+    c=$(sed -n 2p "$rec" 2>/dev/null | tr -d '[:space:]')
+    case "$c" in ''|*[!0-9]*) ;; *) [ -n "$win" ] && [ "$c" -gt 0 ] 2>/dev/null && [ "$c" -le "$win" ] && cwin=$c ;; esac
   fi ;;
 esac
+# The maximum stays in the line when the auto-compact window is smaller.
+[ -n "$cwin" ] && [ "$cwin" -lt "$win" ] && { maxw=$win; win=$cwin; }
 if [ -z "$win" ] && [ -n "${CTX_WINDOW:-}" ]; then
   case "$CTX_WINDOW" in
     *[!0-9]*) echo "myctx: ignoring CTX_WINDOW='$CTX_WINDOW' (not a whole number of tokens)" >&2 ;;
@@ -86,8 +96,16 @@ case "$used" in
     exit 1 ;;
 esac
 
-awk -v u="$used" -v w="$win" -v a="$assumed" 'BEGIN{
-  printf "context: %d tok = %.1f%% of %dk   (free: %.1f%%, ~%d tok)", u, u/w*100, w/1000, (1-u/w)*100, w-u
+# A window over 200k that the status line recorded with no auto-compact window (no used_percentage in its feed, or a
+# Claude Code before v2.1.336): the figure is of the maximum, and Claude Code may compact well before it. Say so,
+# truly for every version (a review, 2026-12-17): the 400K `auto` window on a 1M model starts at 2.1.334 (model-config:
+# "You run a Claude Code version before v2.1.334 | 1M", among other cases that raise it), and a session launched with
+# --autocompact 1M has a 1M window too.
+unknown=""; [ -z "$assumed" ] && [ -z "$cwin" ] && [ "$win" -gt 200000 ] && unknown=1
+awk -v u="$used" -v w="$win" -v a="$assumed" -v m="$maxw" -v k="$unknown" 'BEGIN{
+  if (m != "") printf "context: %d tok = %.1f%% of %dk, this session'"'"'s auto-compact window (model maximum %dk; Claude Code compacts a little before the window)   (free: %.1f%%, ~%d tok left in the auto-compact window)", u, u/w*100, w/1000, m/1000, (1-u/w)*100, w-u
+  else printf "context: %d tok = %.1f%% of %dk   (free: %.1f%%, ~%d tok)", u, u/w*100, w/1000, (1-u/w)*100, w-u
+  if (k != "") printf "   [of the model'"'"'s maximum window, not of the auto-compact window, which it did not report: on Claude Code 2.1.334 or later a 1M model on auto usually has a 400k auto-compact window, so there the recycle target is about 240k tokens; before 2.1.334, or launched with --autocompact 1M, the window is the 1M maximum]"
   # No "=" in this suffix: self-clear.sh reads the figure after the line'"'"'s only "=".
   if (a != "") { if (u <= 200000) printf "   [window ASSUMED, not measured: on a 200k window this is %.1f%%]", u/200000*100
                  else printf "   [window ASSUMED, not measured: more than 200k tokens, so not a 200k window]" }

@@ -149,10 +149,24 @@ PREV_MODE="$(_mode_of "$SET_REAL")"
 # Back up only a PRE-EXISTING file. Backing up a fresh install would leave a `settings.json.bak.<ts>`
 # containing `{}` — pure noise that makes the backup directory harder to read at the moment it
 # matters, and implies a prior config that never existed.
+# ⛔ NEVER OVER AN EARLIER BACKUP. The name is to the second, so two runs in the same second (the installer and then
+# --allow-loop, or a script) wrote the second backup over the first, and the original file was gone: the one left
+# held the file after the first run (the fifth cold eval, 2026-12-16). So the name is claimed with noclobber, and a
+# taken name gets .1, .2, ... after it. The new file is made 0600 BEFORE the copy goes in (a backup of a secret is
+# still a secret).
 BAK=""
 if [ "$FRESH" = 0 ]; then
-  BAK="$SET_REAL.bak.$(date +%Y%m%d%H%M%S)"
-  cp "$SET_REAL" "$BAK"; chmod 0600 "$BAK"   # a backup of a secret is still a secret
+  _bak_ts=$(date +%Y%m%d%H%M%S); BAK="$SET_REAL.bak.$_bak_ts"; _bak_n=0
+  until ( set -C; : > "$BAK" ) 2>/dev/null; do
+    _bak_n=$((_bak_n + 1))
+    if [ "$_bak_n" -gt 999 ]; then
+      echo "✗ could not create a new backup of $SET_REAL next to it (every name up to $SET_REAL.bak.$_bak_ts.999 is taken, or the directory is not writable); nothing was changed." >&2
+      exit 1
+    fi
+    BAK="$SET_REAL.bak.$_bak_ts.$_bak_n"
+  done
+  chmod 0600 "$BAK"
+  cat "$SET_REAL" > "$BAK"
 fi
 # One SessionStart group, two commands: the catch-up hint, and the connector check, which says so (to the
 # person and to the agent) when no Kijito MCP server is configured, and prints nothing otherwise.
@@ -291,7 +305,16 @@ case "$KC_STATUS" in
     echo "  For a session you sit at, sign in. Run:"
     echo "      claude mcp add --transport http --scope user kijito https://api.kijito.ai/mcp"
     echo "  then start Claude Code, type /mcp, choose kijito and sign in."
-    echo "  Or use the Kijito plugin instead:  claude plugin install kijito@anthropic-plugin-directory"
+    # The plugin's routes are Claude Code's documented ones (the fifth cold eval, stall 4): added on claude.ai it
+    # reaches Claude Code by account sync, as kijito@synced; from the shell it comes from this repository's own
+    # marketplace (.claude-plugin/marketplace.json names it kijito-tools). anthropic-plugin-directory is a
+    # marketplace name Claude Code reserves, and installing against it is documented nowhere.
+    echo "  Or use the Kijito plugin instead: add Kijito on claude.ai (Customize > Plugins); it downloads to Claude"
+    echo "  Code, as kijito@synced, the next time you start it signed in with that claude.ai account, and loads after"
+    echo "  /reload-plugins there or at the start after. Or from here:"
+    echo "      claude plugin marketplace add KijitoAI/kijito-tools"
+    echo "      claude plugin install kijito@kijito-tools"
+    echo "  then start a new session (or run /reload-plugins in an open one), type /mcp and sign in."
     echo "  For a pane that runs unattended (the self-clear loop), use an API key from https://kijito.ai/account"
     echo "  (API keys) instead, with all four scopes: memory.read, memory.write, memory.curate and memory.dream"
     echo "  (the memory pass corrects and fades, so a key without memory.curate fails at the first unattended"
@@ -426,16 +449,26 @@ else
   echo "own: if its classifier blocks an action 3 times in a row or 20 times in total, auto mode pauses and"
   echo "Claude Code resumes prompting."
 fi
-echo "For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or"
-echo "\"denyInsteadOfPrompting\": true under permissions in ~/.claude/settings.json (Claude Code 2.1.319 or"
-echo "later): anything not allowed is then refused instead of waited on."
+# ⛔ denyInsteadOfPrompting PER LAUNCH, NOT IN USER SETTINGS (the fifth cold eval, stall 2). This line used to put it
+# under permissions in ~/.claude/settings.json, which every Claude Code session on the machine reads: each of them
+# then has a call that would have prompted denied instead, and goes without AskUserQuestion and the plan-mode tools
+# (settings-reference, permissions.denyInsteadOfPrompting). Claude Code also accepts it from --settings, and
+# claude-armed.sh passes its arguments to claude, so the armed pane alone can have it.
+echo "For a pane meant to run for days, use the allow list together with --permission-mode dontAsk, or with"
+echo "\"denyInsteadOfPrompting\": true (Claude Code 2.1.319 or later) passed for that launch only:"
+echo "    ~/.claude/claude-armed.sh --settings '{\"permissions\":{\"denyInsteadOfPrompting\":true}}'"
+echo "Either way anything not allowed is then refused instead of waited on. Under permissions in"
+echo "~/.claude/settings.json it would apply to every Claude Code session you run on this machine: in each, a call"
+echo "that would have prompted is denied instead, and AskUserQuestion and the plan-mode tools are left out."
 # ⛔ THE LOOP'S RULES ARE NOT THE WORK'S (the fourth cold eval, stall 1). With only --allow-loop, a default-mode
 # pane stops on the first edit or test run of its task after a /clear, and under dontAsk or
 # denyInsteadOfPrompting every one of them is refused. Say so here, where the person chooses the setup.
 echo "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits,"
 echo "its test and build commands), or --permission-mode acceptEdits (or auto mode) together with"
-echo "\"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused,"
-echo "so a pane with only the loop's rules refuses every edit its work needs."
+echo "\"denyInsteadOfPrompting\": true. With only the loop's rules, under dontAsk every edit its work needs is"
+echo "refused; with denyInsteadOfPrompting only a call that would otherwise prompt is refused: every edit in"
+echo "Manual mode, none inside the working directory under acceptEdits, and in auto mode what the classifier"
+echo "does not approve."
 
 # ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
 # ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and

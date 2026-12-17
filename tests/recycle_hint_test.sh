@@ -42,7 +42,7 @@ chmod +x "$T/claude"
 ptu() {  # $1 = session id, $2 = extra JSON fields -> a PostToolUse input as Claude Code sends it
   printf '{"session_id":"%s","transcript_path":"/nonexistent","cwd":"%s","permission_mode":"default","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"x","stderr":"","interrupted":false},"tool_use_id":"toolu_1"%s}' "$1" "$T/proj" "${2:-}"
 }
-for s in s1 s2 s3 s4 s5 s6 s7 s9 s10 s11 s12 s13 s14 s15; do ptu "$s" > "$T/in/$s.json"; done
+for s in s1 s2 s3 s4 s5 s6 s7 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19; do ptu "$s" > "$T/in/$s.json"; done
 ptu s4 ',"agent_id":"a4d2c8f1e0b3a297","agent_type":"Explore"' > "$T/in/s4sub.json"
 printf 'this is not json {' > "$T/in/broken.txt"
 printf '{"hook_event_name":"PostToolUse","tool_name":"Read"}' > "$T/in/nosid.json"
@@ -50,6 +50,12 @@ printf '{"hook_event_name":"PostToolUse","tool_name":"Read"}' > "$T/in/nosid.jso
 mkdir -p "$T/home/.claude/projects/p"
 printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":140000,"cache_creation_input_tokens":9000}}}\n' > "$T/tr150.jsonl"
 printf '{"type":"user","message":{"content":"hi"}}\n' > "$T/tr0.jsonl"
+# 220200 tokens: 55% of a 400k auto-compact window, 22% of 1M; 240000 tokens: 60% of 400k (a 1M model on `auto`:
+# Claude Code's auto-compact window is 400K and compaction runs at about 367K; model-config docs; a review, 2026-12-17).
+printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":219200,"cache_creation_input_tokens":0}}}\n' > "$T/tr220.jsonl"
+printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":239000,"cache_creation_input_tokens":0}}}\n' > "$T/tr240.jsonl"
+printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":249000,"cache_creation_input_tokens":0}}}\n' > "$T/tr250.jsonl"
+printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":251000,"cache_creation_input_tokens":0}}}\n' > "$T/tr252.jsonl"
 
 cat > "$T/pane.sh" <<EOF
 #!/usr/bin/env bash
@@ -89,6 +95,24 @@ run e2e "$T/in/s10.json" --model opus
 printf '{"session_id":"s11","model":{"display_name":"M"},"transcript_path":"$T/tr150.jsonl"}' \
   | bash "$SD/statusline-context.sh" > /dev/null 2>&1                       # no window passed: assumed 1M
 run e2e-assumed "$T/in/s11.json" --model opus
+# A 1M model on `auto`: Claude Code's used_percentage is of the 400K auto-compact window, as the docs give it
+# (total_input_tokens * 100 / 400000): 60 at 240,000 (the line), 55 at 220,200 (under the target: nothing).
+printf '{"session_id":"s16","version":"2.1.340","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":240000,"used_percentage":60},"transcript_path":"$T/tr240.jsonl"}' \
+  | bash "$SD/statusline-context.sh" > /dev/null 2>&1
+run e2e400 "$T/in/s16.json" --model opus
+printf '{"session_id":"s18","version":"2.1.340","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":220200,"used_percentage":55},"transcript_path":"$T/tr220.jsonl"}' \
+  | bash "$SD/statusline-context.sh" > /dev/null 2>&1
+run e2e400-55 "$T/in/s18.json" --model opus
+# One crossing, with a render whose used_percentage is null in the middle (a review, 2026-12-17): 60% of 400k (the
+# line), then null at 250,000 (the window must be kept: 62%, same crossing), then 63% at 252,000. One line, not two.
+sl19() { printf '{"session_id":"s19","version":"2.1.340","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":%s,"used_percentage":%s},"transcript_path":"%s"}' "\$1" "\$2" "\$3" | bash "$SD/statusline-context.sh" > /dev/null 2>&1; }
+sl19 240000 60 "$T/tr240.jsonl"; run null1 "$T/in/s19.json" --model opus
+sl19 250000 null "$T/tr250.jsonl"; run null2 "$T/in/s19.json" --model opus
+sl19 252000 63 "$T/tr252.jsonl"; run null3 "$T/in/s19.json" --model opus
+# The same feed without used_percentage: the maximum, as before (22% of 1M: under the target).
+printf '{"session_id":"s17","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":220200},"transcript_path":"$T/tr220.jsonl"}' \
+  | bash "$SD/statusline-context.sh" > /dev/null 2>&1
+run e2e1m-nofield "$T/in/s17.json" --model opus
 bash "$SD/arm-session.sh" --pane "\$TMUX_PANE" off > "$T/disarm.out" 2>&1
 rec s3 150000 200000; run disarmed "$T/in/s3.json" --model opus
 sleep 1; echo done > "$T/done"; sleep 30
@@ -129,6 +153,16 @@ said envsid && grn "the session id from CLAUDE_CODE_SESSION_ID, which Claude Cod
   || red "env session id: '$(cat "$T/out/envsid")'"
 said e2e && grep -qF 'is 75% of its 200k window' "$T/out/e2e" \
   && grn "end to end: the status line recorded 150000 of 200000 and the hook said 75%" || red "end to end: '$(cat "$T/out/e2e")' record: '$(cat "$T/lc/ctx-used.s10" 2>/dev/null)'"
+o=$(jq -r '.hookSpecificOutput.additionalContext' "$T/out/e2e400" 2>/dev/null)
+grep -qF "is 60% of this session's 400k auto-compact window (Claude Code compacts a little before it; the model's maximum is 1000k)" <<<"$o" \
+  && grn "a 1M model on auto (docs-shaped feed, 60% at 240,000): the hook spoke at 60% of the 400k auto-compact window (24% of 1M)" \
+  || red "1M on auto at 240K: '$o' record: '$(cat "$T/lc/ctx-used.s16" 2>/dev/null)'"
+! grep -qF 'compacts this session at' <<<"$o" && grn "the line no longer names the window as where Claude Code compacts" || red "old wording: '$o'"
+grep -q 'CTXHINT pct=60 used=240000 window=400000 max=1000000' "$T/lc/lifecycle.log" 2>/dev/null \
+  && grn "the lifecycle log names both windows (CTXHINT ... window=400000 max=1000000)" || red "CTXHINT line: $(grep CTXHINT "$T/lc/lifecycle.log" | tail -1)"
+said null1 && ! said null2 && ! said null3 \
+  && grn "one crossing with a null used_percentage render in it: one line (the kept window kept the crossing's marker)" \
+  || red "null mid-crossing: null1=$(said null1 && echo spoke) null2=$(said null2 && echo spoke) null3=$(said null3 && echo spoke); ctx-used '$(cat "$T/lc/ctx-used.s19" 2>/dev/null)'"
 n=0; for i in 1 2 3 4 5 6; do said "par$i" && n=$((n+1)); done
 [ "$n" = 1 ] && grn "six parallel tool calls over the target: exactly one line" || red "parallel tool calls: $n lines"
 
@@ -137,6 +171,8 @@ for c in unarmed:"an unarmed pane" again:"the same crossing a second time" under
          headless:"a headless claude -p in the armed pane" subagent:"a subagent (agent_id in the input)" \
          norecord:"no record: nothing measured the window" broken:"input that is not JSON" below:"59.99%" \
          garbage:"a record that is not two numbers" stopped:"the kill switch" e2e-assumed:"the status line had no window (assumed 1M)" \
+         e2e1m-nofield:"a 1M feed without used_percentage at 220k (22% of the maximum, as before)" \
+         e2e400-55:"a 1M model on auto at 220,200 tokens (Claude Code reports 55% of 400k: under the target)" \
          disarmed:"a pane turned off (arm-session.sh off)"; do
   tag=${c%%:*}; what=${c#*:}
   if [ ! -e "$T/out/$tag.rc" ]; then red "$what: the hook never ran"

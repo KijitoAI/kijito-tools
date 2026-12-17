@@ -2,8 +2,8 @@
 # Delayed self-send of the catch-up prompt INTO a tmux pane → instigates the first turn.
 # Called (detached, via nohup &) by the SessionStart hook ONLY when the pane is armed + in tmux.
 # Args: $1 = target pane id (lc_self_pane: tmux "%N", or wtmux "wtmux-<PID>-<PANE>" on native Windows). Fixed-delay approach.
-#       $2 = the SessionStart source (startup|clear|compact; optional). On `compact` the prompt says that the
-#            context filled up before a measured self-clear (your own KIJITO_AUTOCATCHUP_PROMPT is sent as is).
+#       $2 = the SessionStart source (startup|clear|compact; optional). On `compact` the prompt says to measure now
+#            and recycle only at or past the target (your own KIJITO_AUTOCATCHUP_PROMPT is sent as is).
 # Needs Kijito: OPTIONAL — set KIJITO_AUTOCATCHUP_PROMPT for your own text, or KIJITO_MODE=off for a
 #   generic (non-Kijito) default prompt.
 set -u
@@ -34,14 +34,16 @@ else
   # not send an unattended pane to do it: the pane would stop on a permission menu nobody answers.
   prompt="Run the kijito-start skill (Skill: kijito-start) and follow it fully — catch up deeply on memory, arm the inbox if it is set up (if it is not, never set it up yourself: say 'inbox not set up' in your report and carry on), and if this is a brand-new project with no persona yet, set that up per CLAUDE.md. Then, if the current-state / next-steps pointer shows ACTIVE WORK in progress, CONTINUE it autonomously without waiting for further instruction — work to its DONE-WHEN criteria, stopping only for a genuine gate. If there is no active work to resume, report ready."
 fi
-# A compaction on an armed pane means the context filled up before the agent measured and self-cleared (the
-# loop recycles at about 60%, well before Claude Code compacts). The hook's catch-up text says so; the prompt
-# says it too, because it is what the agent acts on first.
+# A compaction on an armed pane: measure now, and recycle only at or past the target. It used to say "compacted
+# before a measured self-clear: ... at the next clean boundary, run ... self-clear.sh", which is wrong after an idle
+# compaction or a 1M model's default compaction near 400K, and argued with the snippet's 60% rule (right after a
+# compaction myctx.sh reads a few percent; the fifth cold eval, 2026-12-16). The hook's catch-up text says the
+# same; the prompt says it too, because it is what the agent acts on first.
 if [ "$src" = compact ] && [ -z "${KIJITO_AUTOCATCHUP_PROMPT:-}" ]; then
   if [ "${KIJITO_MODE:-on}" = "off" ]; then
-    prompt="$prompt This pane's context was compacted before a measured self-clear: measure now with ~/.claude/myctx.sh and, at the next clean boundary, write your handoff, record the pass (~/.claude/kijito-qa-pass.sh) and run ~/.claude/self-clear.sh."
+    prompt="$prompt This pane's context was just compacted: measure now with ~/.claude/myctx.sh, and only if the figure is at or past the self-clear target (about 60%), at the next clean boundary write your handoff, record the pass (~/.claude/kijito-qa-pass.sh) and run ~/.claude/self-clear.sh; under it, carry on with the work."
   else
-    prompt="$prompt This pane's context was compacted before a measured self-clear: measure now with ~/.claude/myctx.sh and, at the next clean boundary, run the memory pass (kijito-qa-memory skill) and then ~/.claude/self-clear.sh."
+    prompt="$prompt This pane's context was just compacted: measure now with ~/.claude/myctx.sh, and only if the figure is at or past the self-clear target (about 60%), at the next clean boundary run the memory pass (kijito-qa-memory skill) and then ~/.claude/self-clear.sh; under it, carry on with the work."
   fi
 fi
 

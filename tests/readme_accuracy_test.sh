@@ -80,7 +80,9 @@ grep -q '3 times in a row or 20 times in total' <<<"$UP" && grep -q 'resumes pro
   && grep -qF 'https://code.claude.com/docs/en/permission-modes' <<<"$UP" \
   && grn "Unattended panes: auto mode falls back to prompts (3 in a row or 20 in total, from Claude Code's docs)" \
   || red "Unattended panes does not say auto mode falls back to prompts after 3 blocks in a row or 20 in total"
-grep -qE 'For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`' <<<"$UP" \
+# (Since the fifth cold eval, stall 2, denyInsteadOfPrompting is recommended per launch, with --settings: in user
+# settings it reaches every Claude Code session on the machine. tests/loop_permissions_test.sh part D pins that.)
+grep -qE 'For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk`, or with `"denyInsteadOfPrompting": true` passed for that launch only' <<<"$UP" \
   && grn "Unattended panes recommends the allow list with dontAsk or denyInsteadOfPrompting for days-long panes" \
   || red "no days-long recommendation (allow list + dontAsk or denyInsteadOfPrompting)"
 # totalTokensReminder is not in Claude Code's public settings reference: wherever the README presents it, it says
@@ -97,6 +99,39 @@ PY
 n=$(sed -n 's/^COUNT //p' "$T/ttr.txt")
 [ "${n:-0}" -ge 1 ] && grn "the README mentions totalTokensReminder ($n paragraph(s)) - the check is not blind" || red "the README no longer mentions totalTokensReminder: update this check"
 while IFS= read -r l; do case "$l" in ok*) grn "${l#ok    }" ;; FAIL*) red "${l#FAIL  }" ;; esac; done < <(grep -E '^(ok|FAIL) ' "$T/ttr.txt")
+
+echo "what the fifth cold eval (2026-12-16) found in the docs:"
+# Auto mode is the built-in starting mode of recent Claude Code versions for interactive terminal sessions
+# (permission-modes docs: v2.1.283, and v2.1.326 under the HIPAA configuration), unless a settings file sets another
+# defaultMode or turns auto mode off. The README framed Manual as the default and auto mode as an opt-in "where your
+# plan has it".
+UP=$(awk '/^## Unattended panes: permissions/ { on = 1; next } on && /^## / { exit } on' "$README" | tr '\n' ' ' | tr -s ' ')
+grep -qF 'recent Claude Code versions start interactive terminal sessions in auto mode unless a settings file sets another `defaultMode` or turns auto mode off' <<<"$UP" \
+  && ! grep -qF '(where your plan has it)' <<<"$UP" && ! grep -qF "In Claude Code's default mode each one waits" <<<"$UP" \
+  && grn "Unattended panes: recent versions start in auto mode; Manual is not called the default, auto mode not an opt-in by plan" \
+  || red "Unattended panes still frames Manual as the default or auto mode as 'where your plan has it'"
+# "refuses every edit" was said of dontAsk and denyInsteadOfPrompting alike; denyInsteadOfPrompting refuses only what
+# would otherwise prompt, so acceptEdits and auto mode's classifier still let a call through (settings reference).
+grep -qF 'under `acceptEdits` the edits inside the working directory go ahead' <<<"$UP" \
+  && ! grep -qF 'Under `dontAsk` or `denyInsteadOfPrompting`, anything no rule or mode allows is refused rather than asked, so a pane with only the loop' <<<"$UP" \
+  && grn "Unattended panes: what is refused is said per mode (dontAsk, and denyInsteadOfPrompting in Manual, acceptEdits, auto)" \
+  || red "Unattended panes still says denyInsteadOfPrompting refuses every edit whatever the mode"
+echo "one command for one step (the fifth cold eval, 2026-12-16):"
+# One command for one step: kijito-start and the README's troubleshooting restart a systemd producer with the
+# lib's command (kijito_restart_hint), the one the hook, the waiter and the self-test print.
+lib_cmd=$(bash -c '. "$1"; kijito_restart_hint systemd "<P>"' _ "$REPO/providers/claude/scripts/kijito-persona-lib.sh")
+skill="$REPO/providers/claude/skills/kijito-start/SKILL.md"
+[ "$lib_cmd" = 'systemctl --user enable --now kijito-inbox-monitor@<P>' ] && grep -qF "\`$lib_cmd\`" "$skill" \
+  && grep -qF "\`${lib_cmd/<P>/<name>}\`" "$README" && ! grep -q 'systemctl --user restart kijito-inbox-monitor' "$skill" "$README" \
+  && grn "kijito-start and the README name the lib's systemd command ($lib_cmd), never 'systemctl --user restart'" \
+  || red "the systemd restart command differs from the lib's ('$lib_cmd'): $(grep -n 'systemctl --user' "$skill" "$README" | cut -c1-120)"
+# The troubleshooting entry for "inbox producer down" says what the hook and the waiter tell an armed pane (a review,
+# 2026-12-17; the site list's item 16): it does not ask, it counts as unattended unless the person types to it.
+note=$(bash -c '. "$1"; kijito_armed_unattended_note' _ "$REPO/providers/claude/scripts/kijito-persona-lib.sh")
+TS=$(awk '/^- \*\*The agent reports `inbox producer down`/ { on = 1 } on && /^- \*\*/ && !/inbox producer down/ { exit } on' "$README" | tr '\n' ' ' | tr -s ' ')
+[ -n "$note" ] && grep -qF 'On an armed pane the agent does not ask: it counts as unattended unless you type to it.' <<<"$TS" \
+  && grn "troubleshooting 'inbox producer down': on an armed pane the agent does not ask (it counts as unattended unless you type to it)" \
+  || red "troubleshooting 'inbox producer down' lacks the armed-pane sentence: '$TS'"
 
 echo
 echo "passed: $pass   failed: $fail"

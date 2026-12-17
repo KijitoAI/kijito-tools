@@ -1,5 +1,90 @@
 # Changelog
 
+## Unreleased
+
+- **The README no longer frames Manual as Claude Code's default and auto mode as an opt-in.** Claude Code's
+  permission-modes docs make auto mode the built-in starting mode of interactive terminal sessions on recent
+  versions (they name v2.1.283, and v2.1.326 under the HIPAA configuration), unless a settings file sets another
+  `defaultMode` or turns auto mode off (fifth cold eval, "Docs vs code"). "Unattended panes" now says so, and no
+  longer says "where your plan has it". `readme_accuracy_test.sh` pins it, and the per-mode refusal text.
+- **One systemd command for restarting a supervised producer.** `kijito-start` and the README's troubleshooting said
+  `systemctl --user restart kijito-inbox-monitor@<P>`, while the hook, the waiter and the lib say
+  `systemctl --user enable --now kijito-inbox-monitor@<P>` (fifth cold eval, "Docs vs code"). Both now say the
+  lib's; `readme_accuracy_test.sh` takes it from `kijito_restart_hint` and checks both files.
+- **What `denyInsteadOfPrompting` refuses is said per mode.** The README and the installer said a pane with only
+  the loop's rules "refuses every edit its work needs" under `dontAsk` or `denyInsteadOfPrompting` alike (fifth
+  cold eval, "Docs vs code"). True under `dontAsk`, and under `denyInsteadOfPrompting` in Manual mode; but that
+  key refuses only a call that would otherwise prompt, so under `acceptEdits` the edits inside the working
+  directory go ahead, and in auto mode what the classifier approves does. `loop_permissions_test.sh` part D pins
+  the new text.
+- **The plugin install command is one Claude Code documents.** The README, the installer, the connector check
+  and `kijito-start` said `claude plugin install kijito@anthropic-plugin-directory`; Claude Code reserves that
+  marketplace name and documents no install against it (fifth cold eval, stall 4). They now give the
+  documented routes: add Kijito on claude.ai (Customize > Plugins), which reaches Claude Code by account sync as
+  `kijito@synced` when it starts signed in with that account; or from the shell, this repository's marketplace,
+  `claude plugin marketplace add KijitoAI/kijito-tools`, then `claude plugin install kijito@kijito-tools`; then a
+  new session or `/reload-plugins`. `tests/connector_check_test.sh` pins the routes in all four places, derives
+  the install id from `.claude-plugin/marketplace.json`, and runs the printed commands against a stand-in
+  `claude`.
+- **`kijito_guide` is on the loop's allow list.** The Kijito server's own MCP instructions point an agent to
+  `kijito_guide(topic=...)` (a tool's full parameters, the `setup` and `start` topics), and `kijito-recall` names
+  it, so an armed pane may call it and would meet a permission menu (the fifth cold eval's UNVERIFIED item,
+  verified by river: a listed MCP tool, read-only, no REST twin). `--allow-loop` and the README's list now name it
+  under all three connections: 18 tools, 69 rules (was 17 and 66). `tests/loop_permissions_test.sh` part E now
+  reads `kijito-recall` among the loop's texts and checks the rule and the README's reason.
+- **`denyInsteadOfPrompting` is recommended per launch, not in user settings.** The installer and the README put
+  it under `permissions` in `~/.claude/settings.json`, with no word that every Claude Code session on the machine
+  reads that file (fifth cold eval, stall 2): in each of them a call that would have prompted is then denied, and
+  `AskUserQuestion` and the plan-mode tools are left out. Claude Code also takes the key from `--settings`, and
+  `claude-armed.sh` passes its arguments on, so both now recommend
+  `~/.claude/claude-armed.sh --settings '{"permissions":{"denyInsteadOfPrompting":true}}'` and say what the
+  user-settings form does. `tests/loop_permissions_test.sh` part D pins the installer's and the README's text and
+  checks that the command reaches `claude` with the JSON intact after the launcher adds `--session-id`.
+- **A stream nobody writes no longer passes the self-test's producer hop, and the waiter says so.** The hop
+  printed "ok producer: covers <persona>" whenever the stream file existed, and a waiter armed on that file
+  waited without a word (fifth cold eval, stall 5). `inbox-selftest.sh` now asks the process table
+  (`kijito_producer_covers`, as `kijito-inbox-start.sh` does), and `kijito-inbox-wait.py` asks the same at start
+  when it knows the persona. Both refuse only on positive evidence that nothing writes the stream: no producer
+  visible AND a stream not written for 30 minutes (every producer kijito-tools starts writes a heartbeat at least
+  every 15), because a process table that cannot see the producer (Claude Code's Linux Bash sandbox, a PID
+  namespace, a container) also answers "none" (a review, 2026-12-17). Then the hop fails and the waiter exits 2
+  (`INBOX NOT RUNNING`) with the person's step: `inbox not running` with no supervisor, the supervisor's restart
+  as the person's call with one. No producer visible beside a fresh stream: the waiter waits as before, and the
+  hop prints `??` saying the process table could not confirm the producer. Tests: `inbox_selftest_test.sh`,
+  `inbox_wait_test.sh` (including a `pgrep` that runs and sees nothing).
+- **An armed pane is told that it counts as unattended.** The inbox person-step lines say "if someone is
+  attending, tell them ... or run it if they approve the prompt; unattended, write ... in your report", and an
+  armed pane is driven by its own catch-up prompt, which an agent can read as someone attending (fifth cold
+  eval, stall 3). On the armed pane's own session, the SessionStart hook now adds "This pane is armed: treat it
+  as unattended unless the person types to you." to the `inbox not set up`, `inbox not running` and
+  `inbox producer down` lines, and so does the inbox waiter's exit-2 line (it asks the same question the hook
+  does). Never on an unarmed pane or for a headless `claude -p` in the pane. `kijito-start` step 4 says the
+  same. `tests/armed_unattended_test.sh` (new, in CI) runs the real hook and waiter in a real armed pane.
+- **The recycle target is a share of Claude Code's auto-compact window, not of the model's maximum.** On a
+  current 1M-window model Claude Code's auto-compact window is 400K by default (`auto`), and it compacts a little
+  before it ("On `auto` at 400K, compaction runs at about 367K tokens"), so 60% of the 1M maximum lay past the
+  compaction: the recycle hint never spoke and every cycle began with a compaction (fifth cold eval, stall 1). Since Claude Code 2.1.336 the status line's
+  `context_window.used_percentage` is `total_input_tokens` as a share of the auto-compact window, so the status
+  line now works that window out (`total_input_tokens * 100 / used_percentage`, from 10% up, capped at the
+  maximum and read as it within the rounding error of a whole-number percentage, kept for the session under 10%
+  and when `used_percentage` is null or missing), shows `ctx 220k/400k (55%) · 1m max`, and records it on line 2
+  of `ctx-window.<session id>` and in `ctx-used.<session id>` (`<used> <auto-compact window> <maximum>`).
+  `myctx.sh`, `recycle-hint.sh` and `self-clear.sh`'s log line use the same figure, and call it the auto-compact
+  window, which Claude Code compacts a little before (a review, 2026-12-17). Until a window is worked out, and before
+  2.1.336, the figure is of the maximum as before, and `myctx.sh` says so on a window over 200k (a note true on
+  every version: before 2.1.334 a 1M model's window is 1M). The
+  README's "Unattended panes" says how to give an armed pane the full window for one session
+  (`~/.claude/claude-armed.sh --autocompact 1M`) and what idle compaction does. The text after a compaction no
+  longer calls every compaction a missed measure, and both the hook and the auto-send prompt say to recycle only
+  at or past the target, as the snippet does. Tests: `context_window_test.sh`, `recycle_hint_test.sh`,
+  `armed_compact_test.sh`.
+- **The installer never writes a settings backup over an earlier one.** The backup was named
+  `settings.json.bak.<YYYYmmddHHMMSS>`, so two runs in the same second (the install, then `--allow-loop`) left
+  one backup, holding the file after the first run, and the original was gone (fifth cold eval, "Docs vs code").
+  The name is now claimed with noclobber, and a name already taken gets `.1`, `.2`, ... after it.
+  `tests/install_mode_test.sh` runs the installer twice in one second (a `date` that always answers the same
+  second) and requires the original among the backups.
+
 ## 0.2.29
 
 - **An armed pane is told when its measured context passes the recycle target.** Measuring was the agent's
