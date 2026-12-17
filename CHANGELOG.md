@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The plugin install command is one Claude Code documents.** The README, the installer, the connector check
+  and `kijito-start` said `claude plugin install kijito@anthropic-plugin-directory`; Claude Code reserves that
+  marketplace name and documents no install against it (fifth cold eval, stall 4). They now give the
+  documented routes: add Kijito on claude.ai (Customize > Plugins), which reaches Claude Code by account sync as
+  `kijito@synced` when it starts signed in with that account; or from the shell, this repository's marketplace,
+  `claude plugin marketplace add KijitoAI/kijito-tools`, then `claude plugin install kijito@kijito-tools`; then a
+  new session or `/reload-plugins`. `tests/connector_check_test.sh` pins the routes in all four places, derives
+  the install id from `.claude-plugin/marketplace.json`, and runs the printed commands against a stand-in
+  `claude`.
 - **`kijito_guide` is on the loop's allow list.** The Kijito server's own MCP instructions point an agent to
   `kijito_guide(topic=...)` (a tool's full parameters, the `setup` and `start` topics), and `kijito-recall` names
   it, so an armed pane may call it and would meet a permission menu (the fifth cold eval's UNVERIFIED item,

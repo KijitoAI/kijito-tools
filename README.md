@@ -89,11 +89,15 @@ the Kijito connector plus three short skills: `kijito-catch-up` and `kijito-save
 up from memory at the start of a conversation and save decisions, preferences and finished work as they
 come up, and `kijito-qa-gate`, which checks work in adversarial passes until two in a row find nothing. One install on your claude.ai account works in chat, Cowork and Claude Code.
 
-1. In claude.ai or the desktop app: **Customize > Plugins > Add > Add marketplace**, enter
-   `KijitoAI/kijito-tools`, then install **Kijito**. In Claude Code, Kijito is in Anthropic's built-in
-   plugin directory: `claude plugin install kijito@anthropic-plugin-directory`. (This repo is also a
+1. In claude.ai or the desktop app: **Customize > Plugins**, then add **Kijito** where it is listed (Anthropic's
+   plugin directory), or **Add > Add marketplace**, enter `KijitoAI/kijito-tools`, then add **Kijito**. Either
+   way it is saved to your claude.ai account, so it reaches Claude Code too: it downloads as `kijito@synced` the
+   next time you start Claude Code signed in with that account (Claude Code 2.1.273 or later; not in a session
+   whose credential comes from `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` or an `apiKeyHelper` instead
+   of that sign-in), and loads after `/reload-plugins` in that session or at the next start. From the shell instead, this repo is a Claude Code
    marketplace: `claude plugin marketplace add KijitoAI/kijito-tools`, then
-   `claude plugin install kijito@kijito-tools`. The plugin id names the marketplace it came from.)
+   `claude plugin install kijito@kijito-tools` (the id is the plugin's name, `@`, the marketplace's name), then
+   start a new session or run `/reload-plugins` in an open one.
 2. Open the plugin's **Connectors** tab and connect Kijito (in Claude Code: `/mcp`, then sign in); it
    signs in with your Kijito account. No account yet: https://kijito.ai/signup.
 3. Start a conversation and ask Claude to "set up Kijito". In Cowork and Claude Code you can also type
@@ -149,8 +153,10 @@ There are two ways in; use one:
   ```
 
   Then restart Claude Code, type `/mcp`, choose `kijito` and sign in with your Kijito account. Or use the
-  Kijito plugin, `claude plugin install kijito@anthropic-plugin-directory`, then `/mcp` to sign in (see
-  [the plugin](#claude-app-chat--cowork-plugin)).
+  Kijito plugin: add it on claude.ai (it reaches Claude Code as `kijito@synced` when Claude Code starts signed
+  in with that account), or from the shell `claude plugin marketplace add KijitoAI/kijito-tools`, then
+  `claude plugin install kijito@kijito-tools`; then start a new session (or run `/reload-plugins` in an open
+  one), and `/mcp` to sign in (see [the plugin](#claude-app-chat--cowork-plugin)).
 - **A pane that runs unattended (the self-clear loop): an API key.** Nobody is there to sign in again.
   Create a key on https://kijito.ai/account (API keys) and tick all four scopes the loop needs:
   `memory.read`, `memory.write`, `memory.curate` and `memory.dream`. The memory pass corrects and fades
