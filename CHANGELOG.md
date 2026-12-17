@@ -43,11 +43,15 @@
 - **A stream nobody writes no longer passes the self-test's producer hop, and the waiter says so.** The hop
   printed "ok producer: covers <persona>" whenever the stream file existed, and a waiter armed on that file
   waited without a word (fifth cold eval, stall 5). `inbox-selftest.sh` now asks the process table
-  (`kijito_producer_covers`, as `kijito-inbox-start.sh` does), falling back to the file only where processes
-  cannot be listed (a stream written in the last 10 minutes, and the line says so). `kijito-inbox-wait.py` asks
-  the same at start when it knows the persona and exits 2 (`INBOX NOT RUNNING`) with the person's step:
-  `inbox not running` with no supervisor, the supervisor's restart as the person's call with one. Tests:
-  `inbox_selftest_test.sh`, `inbox_wait_test.sh`.
+  (`kijito_producer_covers`, as `kijito-inbox-start.sh` does), and `kijito-inbox-wait.py` asks the same at start
+  when it knows the persona. Both refuse only on positive evidence that nothing writes the stream: no producer
+  visible AND a stream not written for 30 minutes (every producer kijito-tools starts writes a heartbeat at least
+  every 15), because a process table that cannot see the producer (Claude Code's Linux Bash sandbox, a PID
+  namespace, a container) also answers "none" (review 1, H1). Then the hop fails and the waiter exits 2
+  (`INBOX NOT RUNNING`) with the person's step: `inbox not running` with no supervisor, the supervisor's restart
+  as the person's call with one. No producer visible beside a fresh stream: the waiter waits as before, and the
+  hop prints `??` saying the process table could not confirm the producer. Tests: `inbox_selftest_test.sh`,
+  `inbox_wait_test.sh` (including a `pgrep` that runs and sees nothing).
 - **An armed pane is told that it counts as unattended.** The inbox person-step lines say "if someone is
   attending, tell them ... or run it if they approve the prompt; unattended, write ... in your report", and an
   armed pane is driven by its own catch-up prompt, which an agent can read as someone attending (fifth cold
@@ -56,16 +60,19 @@
   `inbox producer down` lines, and so does the inbox waiter's exit-2 line (it asks the same question the hook
   does). Never on an unarmed pane or for a headless `claude -p` in the pane. `kijito-start` step 4 says the
   same. `tests/armed_unattended_test.sh` (new, in CI) runs the real hook and waiter in a real armed pane.
-- **The recycle target is a share of the window Claude Code compacts at, not of the model's maximum.** On a
-  current 1M-window model Claude Code compacts near 400K tokens by default (about 367K on `auto` at 400K), so
-  60% of the 1M maximum lay past the compaction: the recycle hint never spoke and every cycle began with a
-  compaction (fifth cold eval, stall 1). Since Claude Code 2.1.336 the status line's
+- **The recycle target is a share of Claude Code's auto-compact window, not of the model's maximum.** On a
+  current 1M-window model Claude Code's auto-compact window is 400K by default (`auto`), and it compacts a little
+  before it ("On `auto` at 400K, compaction runs at about 367K tokens"), so 60% of the 1M maximum lay past the
+  compaction: the recycle hint never spoke and every cycle began with a compaction (fifth cold eval, stall 1). Since Claude Code 2.1.336 the status line's
   `context_window.used_percentage` is `total_input_tokens` as a share of the auto-compact window, so the status
   line now works that window out (`total_input_tokens * 100 / used_percentage`, from 10% up, capped at the
-  maximum, kept for the session under 10%), shows `ctx 220k/400k (55%) · 1m max`, and records it on line 2 of
-  `ctx-window.<session id>` and in `ctx-used.<session id>` (`<used> <compaction window> <maximum>`).
-  `myctx.sh`, `recycle-hint.sh` and `self-clear.sh`'s log line use the same figure. Without that field, or
-  before 2.1.336, the figure is of the maximum as before, and `myctx.sh` says so on a window over 200k. The
+  maximum and read as it within the rounding error of a whole-number percentage, kept for the session under 10%
+  and when `used_percentage` is null or missing), shows `ctx 220k/400k (55%) · 1m max`, and records it on line 2
+  of `ctx-window.<session id>` and in `ctx-used.<session id>` (`<used> <auto-compact window> <maximum>`).
+  `myctx.sh`, `recycle-hint.sh` and `self-clear.sh`'s log line use the same figure, and call it the auto-compact
+  window, which Claude Code compacts a little before (review 1, M1). Until a window is worked out, and before
+  2.1.336, the figure is of the maximum as before, and `myctx.sh` says so on a window over 200k (a note true on
+  every version: before 2.1.334 a 1M model's window is 1M). The
   README's "Unattended panes" says how to give an armed pane the full window for one session
   (`~/.claude/claude-armed.sh --autocompact 1M`) and what idle compaction does. The text after a compaction no
   longer calls every compaction a missed measure, and both the hook and the auto-send prompt say to recycle only
