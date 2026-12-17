@@ -44,9 +44,10 @@ case "$sid" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
 LC="${KIJITO_LC_DIR:-$HOME/.claude/.lifecycle}"
 rec="$LC/ctx-used.$sid"; mark="$LC/ctx-hinted.$sid"
 [ -r "$rec" ] || exit 0
-# "<used> <window>", or "<used> <compaction window> <maximum>" where Claude Code compacts before the model's maximum
-# (statusline-context.sh's header): the figure is the share of the window Claude Code compacts at, the same figure
-# the status line shows and myctx.sh prints, so on a 1M model compacting near 400K it speaks before the compaction.
+# "<used> <window>", or "<used> <auto-compact window> <maximum>" where the auto-compact window is smaller than the
+# model's maximum (statusline-context.sh's header): the figure is the share of the auto-compact window, the same
+# figure the status line shows and myctx.sh prints, so on a 1M model on `auto` (a 400K window, compaction at about
+# 367K) it speaks at 240K, before the compaction.
 used=""; win=""; max=""; read -r used win max _ < "$rec"   # (no trailing newline is fine: the values are checked next)
 case "$used:$win" in *[!0-9:]*|:*|*:) exit 0 ;; esac
 case "$max" in *[!0-9]*) exit 0 ;; esac
@@ -79,7 +80,7 @@ lc_hook_owns_pane "$_pane"; [ "$?" = 1 ] && exit 0                          # 2 
 ( set -C; : > "$mark" ) 2>/dev/null || exit 0                               # another tool's hook spoke for this crossing
 
 _of="of its $(( win / 1000 ))k window"
-[ -n "$max" ] && [ "$max" -gt "$win" ] && _of="of the $(( win / 1000 ))k window Claude Code compacts this session at (the model's maximum is $(( max / 1000 ))k)"
+[ -n "$max" ] && [ "$max" -gt "$win" ] && _of="of this session's $(( win / 1000 ))k auto-compact window (Claude Code compacts a little before it; the model's maximum is $(( max / 1000 ))k)"
 msg="[kijito-tools context check — from the PostToolUse hook the user installed; said once per crossing] This armed pane's context, as the status line last measured it, is ${pct}% ${_of}, past the self-clear target of about 60%. Measure with ~/.claude/myctx.sh and, at the next clean boundary, run the memory pass (/kijito-qa-memory) and then ~/.claude/self-clear.sh."
 out=$(jq -nc --arg m "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $m}}') || { rm -f "$mark"; exit 0; }
 printf '%s\n' "$out"

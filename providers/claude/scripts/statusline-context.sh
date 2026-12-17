@@ -16,16 +16,18 @@
 # And the figure, measured only, in $KIJITO_LC_DIR/ctx-used.<session_id> ("<used> <window>"), which
 # recycle-hint.sh reads to tell an armed pane once that it passed the recycle target.
 #
-# ⛔ THE WINDOW THE LOOP MEASURES AGAINST IS WHERE CLAUDE CODE COMPACTS, NOT THE MODEL'S MAXIMUM (the fifth cold
-# eval, 2026-12-16, stall 1). On a current 1M-window model Claude Code compacts near 400K tokens by default (about
-# 367K on `auto` at 400K; model-config docs), so 60% of the 1M maximum (600K) lay past the compaction: the hint
-# never spoke and every cycle began with a compaction. No field names that window, but since Claude Code v2.1.336
-# `context_window.used_percentage` is `total_input_tokens` as a share of the auto-compact window (of
-# `context_window_size` when auto-compact is off, and of `context_window_size` on every earlier version; statusline
-# docs). So the window it implies, total_input_tokens * 100 / used_percentage, is where this session compacts, and
-# it goes on line 2 of ctx-window.<session_id> (line 1 stays the maximum, for older readers); the figure every
-# loop script acts on is the share of THAT window. ctx-used.<session_id> becomes "<used> <compaction window>
-# <maximum>" when the two differ. Rounding: used_percentage may be a whole number, so at low usage the implied
+# ⛔ THE WINDOW THE LOOP MEASURES AGAINST IS THE AUTO-COMPACT WINDOW, NOT THE MODEL'S MAXIMUM (the fifth cold eval,
+# 2026-12-16, stall 1). On a current 1M-window model Claude Code's default auto-compact window (`auto`) is 400K,
+# and it compacts a little before it: "On `auto` at 400K, compaction runs at about 367K tokens" (model-config
+# docs). 60% of the 1M maximum (600K) lay past the compaction: the hint never spoke and every cycle began with a
+# compaction. No field names the auto-compact window, but since Claude Code v2.1.336
+# `context_window.used_percentage` is `total_input_tokens` as a share of it (of `context_window_size` when
+# auto-compact is off, and of `context_window_size` on every earlier version; statusline docs). So the window it
+# implies, total_input_tokens * 100 / used_percentage, is this session's auto-compact window (400K on `auto`, not
+# the ~367K where compaction runs: 60% of it, 240K, is well before that), and it goes on line 2 of
+# ctx-window.<session_id> (line 1 stays the maximum, for older readers); the figure every loop script acts on is
+# the share of THAT window. ctx-used.<session_id> becomes "<used> <auto-compact window> <maximum>" when the two
+# differ (plan E review 1, M1, corrected this text: it said the derived window was where Claude Code compacts). Rounding: used_percentage may be a whole number, so at low usage the implied
 # window is coarse (at 8% a whole-number percentage can be 6% off). A window is derived only from 10% up (at most
 # 5% off there, under 1% by the recycle target), is capped at the maximum, read as the maximum when within 3% of
 # it, and refused below 100K (the smallest window Claude Code accepts); under 10% the last window derived for this
@@ -67,7 +69,7 @@ _sl_sid=""; cwin=""
 if [ -n "$win" ]; then
   _sl_sid=$(printf '%s' "$input" | jq -r '.session_id // empty')
   case "$_sl_sid" in ''|*[!A-Za-z0-9_-]*) _sl_sid="" ;; esac
-  # The compaction window (header): from used_percentage and total_input_tokens, on v2.1.336 or later (or a feed
+  # The auto-compact window (header): from used_percentage and total_input_tokens, on v2.1.336 or later (or a feed
   # that names no version), from 10% up; under that, the one already recorded for this session and maximum.
   _sl_cw=$(printf '%s' "$input" | jq -r '[(.context_window.used_percentage // "" | tostring),
             (.context_window.total_input_tokens // "" | tostring), (.version // "" | tostring)] | join("|")' 2>/dev/null)
@@ -119,8 +121,9 @@ fi
 # once, that it has passed the recycle target, so the agent is not left to remember to measure. It is written
 # only when Claude Code passed the window (never the assumed 1M below) and the ledger had a real count: a hint
 # from an assumed window would be the guessed figure this file exists to keep out. Same rules as the window
-# record: a plain session id only, rewritten only when the figure changes. Where Claude Code compacts before the
-# maximum (header), the record is "<used> <compaction window> <maximum>", so the hook divides by the same window.
+# record: a plain session id only, rewritten only when the figure changes. Where the auto-compact window is smaller
+# than the maximum (header), the record is "<used> <auto-compact window> <maximum>", so the hook divides by the same
+# window.
 _sl_line=""
 if [ -n "$win" ] && [ -n "$_sl_sid" ] && [ "${used:-0}" -gt 0 ] 2>/dev/null; then
   _sl_line="$used $win"; [ -n "$cwin" ] && [ "$cwin" -lt "$win" ] && _sl_line="$used $cwin $win"
@@ -135,7 +138,7 @@ fi
 [ -z "$used" ] && used=0
 [ -z "$win"  ] && win=1000000
 
-# The figure is the share of the window Claude Code compacts at when that is known and smaller than the maximum
+# The figure is the share of the auto-compact window when that is known and smaller than the maximum
 # ("ctx 220k/400k (55%) · 1m max": a person reads both), else of the maximum, as before.
 _kw() { awk -v w="$1" 'BEGIN { if (w>=1000000) printf "%gm", w/1000000; else printf "%.0fk", w/1000 }'; }
 mx=""; dw=$win

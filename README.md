@@ -44,24 +44,26 @@ window in use. The picture is rendered from the script's real output by
 `scripts/render-statusline-svg.py`, and a test fails if the two disagree.
 
 The context figure is green below 60%, yellow from 60% (the recycle target: recycle at the next clean
-stopping point) and red from 70% (past it). It is a share of the window Claude Code compacts at, when the
+stopping point) and red from 70% (past it). It is a share of Claude Code's auto-compact window, when the
 status line can tell, and of the model's whole window otherwise. Claude Code passes the status line the
 model's window (`context_window.context_window_size`, its maximum) and, since Claude Code 2.1.336,
-`context_window.used_percentage` as a share of the auto-compact window, the point where it compacts (of the
-maximum when auto-compact is off, and of the maximum on earlier versions). No field names that window, so the
-status line works it out, `total_input_tokens * 100 / used_percentage`, and shows both:
-`ctx 220k/400k (55%) · 1m max` on a 1M model that compacts near 400K. It does that from 10% up, because a
+`context_window.used_percentage` as a share of the auto-compact window (of the maximum when auto-compact is off,
+and of the maximum on earlier versions). Claude Code compacts a little before that window: "On `auto` at 400K,
+compaction runs at about 367K tokens" ([model configuration](https://code.claude.com/docs/en/model-config)). No
+field names the window, so the status line works it out, `total_input_tokens * 100 / used_percentage`, and shows
+both: `ctx 220k/400k (55%) · 1m max` on a 1M model on `auto`, whose auto-compact window is 400K (60% of it is
+240K, well before the compaction). It does that from 10% up, because a
 whole-number percentage is too coarse below it (at 8% it can be 6% off; from 10% at most 5%, and under 1% by
 the recycle target), it never goes past the maximum, and under 10% (after a compaction, say) it keeps the
 window it last worked out for the session. Without that field, or before 2.1.336, the figure is of the
 maximum, as before.
 
 The status line also records the windows for the session, in `~/.claude/.lifecycle/ctx-window.<session id>`
-(the maximum, then the compaction window when it knows one), because that is where `myctx.sh` reads them: the
+(the maximum, then the auto-compact window when it knows one), because that is where `myctx.sh` reads them: the
 transcript `myctx.sh` reads holds token counts but not the window size. So `myctx.sh`, the recycle hint and
-`self-clear.sh`'s log line all use the figure the status line shows. Where it has no compaction window for a
+`self-clear.sh`'s log line all use the figure the status line shows. Where it has no auto-compact window for a
 window over 200k, `myctx.sh` says its figure is of the model's maximum. It also records the figure itself,
-`<used tokens> <window>` in `~/.claude/.lifecycle/ctx-used.<session id>` (`<used> <compaction window>
+`<used tokens> <window>` in `~/.claude/.lifecycle/ctx-used.<session id>` (`<used> <auto-compact window>
 <maximum>` when the two differ), but only when Claude Code passed it the window, so never over an assumed one;
 the recycle hint (see [Self-clear gate](#self-clear-gate)) reads it. Without that record (no
 kijito-tools status line, or a headless `claude -p`), `myctx.sh` uses `CTX_WINDOW` if you set it, and
@@ -488,7 +490,7 @@ heartbeat's nudge, the recycle hint and the status line's yellow all mean that 6
 
 The agent does not have to remember to measure on its own. On an armed pane, a PostToolUse hook
 (`recycle-hint.sh`, installed with the others) reads the figure the kijito-tools status line recorded (a share
-of the window Claude Code compacts at, when the status line can tell; see [The status line](#the-status-line)), and
+of Claude Code's auto-compact window, when the status line can tell; see [The status line](#the-status-line)), and
 after the first tool call that finds it at or past the target it adds one line to the agent's context: measure
 with `~/.claude/myctx.sh` and, at the next clean boundary, run the memory pass and then `self-clear.sh`. Once
 per crossing: after a compaction brings the figure back under the target, the next crossing gets one line
@@ -724,9 +726,9 @@ allowed.
 current models with a native 1M window (the Fable models, Sonnet 5 and later, Haiku 5.5, and Opus 4.7 and
 later), Claude Code's default auto-compact window, `auto`, is 400K, so a session compacts near 400K tokens:
 "On `auto` at 400K, compaction runs at about 367K tokens" (Claude Code's
-[model configuration](https://code.claude.com/docs/en/model-config) docs). The loop measures against that window
-(see [The status line](#the-status-line); it needs Claude Code 2.1.336 or later to tell where it is) and
-recycles at about 60% of it. To give an armed pane the full window, launch it with
+[model configuration](https://code.claude.com/docs/en/model-config) docs). The loop measures against the
+auto-compact window (see [The status line](#the-status-line); it needs Claude Code 2.1.336 or later to tell what
+it is) and recycles at about 60% of it, about 240K on `auto`, well before the compaction. To give an armed pane the full window, launch it with
 `~/.claude/claude-armed.sh --autocompact 1M` (`claude-armed.sh` passes its arguments to `claude`; the flag needs
 Claude Code 2.1.221 or later and takes 100K or more): it sets a 1M auto-compact window for that session only,
 without changing your saved settings. The docs put compaction on a 1M window at about 967K tokens (said of
@@ -746,8 +748,9 @@ measures again and recycles only at the target. The installer never changes your
   see [The status line](#the-status-line)), and the lifecycle log
   (`grep SELFCLEAR ~/.claude/.lifecycle/lifecycle.log`) for a refused clear and its reason.
 - **It compacted instead of clearing.** A compaction is not always a missed measure. On a 1M-window model
-  Claude Code compacts near 400K tokens by default: the loop measures against that point once the status line
-  can tell where it is (Claude Code 2.1.336 or later), and before that `myctx.sh` says its figure is of the
+  Claude Code's auto-compact window is 400K by default, and it compacts a little before it (about 367K): the
+  loop measures against that window once the status line can tell what it is (Claude Code 2.1.336 or later), and
+  before that `myctx.sh` says its figure is of the
   model's maximum (see [On a 1M-window model](#unattended-panes-permissions) under Unattended panes). Claude Code
   also compacts a conversation left idle for about an hour once it is past 200K tokens. On an armed pane the
   catch-up after a compaction (the SessionStart hook's text and the prompt it types) tells the agent to measure
