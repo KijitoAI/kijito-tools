@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **An armed pane is told that it counts as unattended.** The inbox person-step lines say "if someone is
+  attending, tell them ... or run it if they approve the prompt; unattended, write ... in your report", and an
+  armed pane is driven by its own catch-up prompt, which an agent can read as someone attending (fifth cold
+  eval, stall 3). On the armed pane's own session, the SessionStart hook now adds "This pane is armed: treat it
+  as unattended unless the person types to you." to the `inbox not set up`, `inbox not running` and
+  `inbox producer down` lines, and so does the inbox waiter's exit-2 line (it asks the same question the hook
+  does). Never on an unarmed pane or for a headless `claude -p` in the pane. `kijito-start` step 4 says the
+  same. `tests/armed_unattended_test.sh` (new, in CI) runs the real hook and waiter in a real armed pane.
 - **The recycle target is a share of the window Claude Code compacts at, not of the model's maximum.** On a
   current 1M-window model Claude Code compacts near 400K tokens by default (about 367K on `auto` at 400K), so
   60% of the 1M maximum lay past the compaction: the recycle hint never spoke and every cycle began with a

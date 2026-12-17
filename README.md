@@ -671,7 +671,8 @@ and the producer survives `/clear`, so the loop never needs it; every text the a
 as the person's step), `ps -eo pid,etime,command |
 grep …` and `kill <pid>` for stacked inbox consumers, restarting the inbox producer (`systemctl --user …`,
 `launchctl kickstart …`; that is the person's call: attended, the agent tells them the command or runs it with
-their approval, and unattended it writes `inbox producer down` in its report and carries on), and writing the
+their approval, and unattended it writes `inbox producer down` in its report and carries on; an armed pane is told
+that it counts as unattended unless you type to it), and writing the
 project `CLAUDE.md` (optional: the current-state note is
 designated on the server; add `Edit(./CLAUDE.md)` if you want the agent to record its ID there too).
 Every Kijito tool the loop does not name still asks too, and these five on purpose: `kijito_admin`

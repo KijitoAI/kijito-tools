@@ -34,8 +34,9 @@ EXIT CODES (each one prints a single first line that says what happened):
      them or run it with their approval; unattended, "inbox producer down" in your report); with
      none, starting a producer is the person's step (kijito-inbox-start.sh), never yours. Either
      way, do not re-arm until it runs, peek at your mail with kijito_hive_inbox(mark_read=false) and
-     carry on. (tail -F on a missing file waits forever, and that silence would look exactly like
-     "no mail".)
+     carry on. On an armed pane's own session the line also says the pane counts as unattended unless
+     the person types to it. (tail -F on a missing file waits forever, and that silence would look
+     exactly like "no mail".)
   3  --max-wait elapsed with nothing to wake on
   4  another kijito-inbox-wait already waits on this stream: the inbox is watched, arm nothing
   5  the process that started this waiter went away (its session ended, or it was run with a
@@ -132,6 +133,41 @@ _PERSON_STEP = ("Starting it is the person's step, never an agent's (it sends th
                 "runs ~/.claude/kijito-inbox-start.sh --persona %s in a terminal or after ! in Claude Code.")
 
 
+_ARMED_NOTE = "This pane is armed: treat it as unattended unless the person types to you."
+
+
+def _armed_note():
+    """kijito_armed_unattended_note when this waiter runs in an ARMED pane's own interactive session, else "".
+
+    The person-step lines say "if someone is attending, tell them ...; unattended, ...", and an armed pane is driven
+    by its own catch-up prompt ("CONTINUE it autonomously"), which an agent can read as someone attending: it then
+    ran the restart and, in Manual mode, waited on a prompt nobody answered (the fifth cold eval, 2026-12-16, stall
+    3). The SessionStart hook says so on the armed pane's own session; this asks the same question it does
+    (lifecycle-lib.sh: the pane, $TMUX for a tmux pane, lc_hook_owns_pane, lc_is_armed), so a headless claude -p in
+    the pane gets nothing. Anything it cannot read: nothing (the line stays as it was).
+    """
+    lc = None
+    for cand in (os.path.join(HERE, "lifecycle-lib.sh"),
+                 os.path.join(os.path.expanduser("~"), ".claude", "lifecycle-lib.sh")):
+        if os.path.isfile(cand):
+            lc = cand
+            break
+    if lc is None:
+        return ""
+    probe = ('. "$1" 2>/dev/null || exit 1; command -v lc_is_armed >/dev/null 2>&1 || exit 1; '
+             'p=$(lc_self_pane 2>/dev/null) || exit 1; '
+             'case "$p" in wtmux-*) ;; *) [ -n "${TMUX:-}" ] || exit 1 ;; esac; '
+             'lc_hook_owns_pane "$p"; [ "$?" = 1 ] && exit 1; lc_is_armed "$p"')
+    try:
+        r = subprocess.run(["bash", "-c", probe, "kijito-inbox-wait", lc], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if r.returncode != 0:
+        return ""
+    return _lib_call("kijito_armed_unattended_note") or _ARMED_NOTE
+
+
 def _no_stream_advice(persona):
     """What follows "nothing could ever wake you": a supervisor's restart command as the person's call, or the
     person's step.
@@ -142,20 +178,21 @@ def _no_stream_advice(persona):
     or run it with their approval; unattended, "inbox producer down" in the report, peek and carry on.
     """
     p = persona or "<persona>"
+    note = _armed_note()
     sup = _lib_call("kijito_supervisor_for", p)
     if sup and sup != "manual":
-        step = _lib_call("kijito_supervised_down_step", sup, p)
+        step = _lib_call("kijito_supervised_down_step", sup, p, *(["armed"] if note else []))
         if not step:
             hint = _lib_call("kijito_restart_hint", sup, p)
             if hint:
-                step = ("Restarting it is the person's call: if someone is attending, tell them the one command (%s), "
+                step = ("%sRestarting it is the person's call: if someone is attending, tell them the one command (%s), "
                         "or run it if they approve the prompt; unattended, write \"inbox producer down\" in your report "
-                        "and do not run it." % hint)
+                        "and do not run it." % (note + " " if note else "", hint))
         if step:
             return "%s Until it runs again, do not re-arm this waiter; once it does, arm it again." % step
     step = (_lib_call("kijito_restart_hint", "manual", p) if sup else None) or _PERSON_STEP % shlex.quote(p)
-    return ("%s Until it runs, do not re-arm this waiter: peek at your mail with kijito_hive_inbox(persona=%s, "
-            "unread_only=true, mark_read=false) and carry on." % (step, json.dumps(p)))
+    return ("%s%s Until it runs, do not re-arm this waiter: peek at your mail with kijito_hive_inbox(persona=%s, "
+            "unread_only=true, mark_read=false) and carry on." % (note + " " if note else "", step, json.dumps(p)))
 
 
 def _is_wake(line):
