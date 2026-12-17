@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **What `denyInsteadOfPrompting` refuses is said per mode.** The README and the installer said a pane with only
+  the loop's rules "refuses every edit its work needs" under `dontAsk` or `denyInsteadOfPrompting` alike (fifth
+  cold eval, "Docs vs code"). True under `dontAsk`, and under `denyInsteadOfPrompting` in Manual mode; but that
+  key refuses only a call that would otherwise prompt, so under `acceptEdits` the edits inside the working
+  directory go ahead, and in auto mode what the classifier approves does. `loop_permissions_test.sh` part D pins
+  the new text.
 - **The plugin install command is one Claude Code documents.** The README, the installer, the connector check
   and `kijito-start` said `claude plugin install kijito@anthropic-plugin-directory`; Claude Code reserves that
   marketplace name and documents no install against it (fifth cold eval, stall 4). They now give the

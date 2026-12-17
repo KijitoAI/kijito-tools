@@ -569,8 +569,11 @@ commands. The work you give the pane needs permissions of its own: rules for wha
 file edits, its test command such as `Bash(npm test)`, its build), or a mode that allows edits, used together
 with `"denyInsteadOfPrompting": true`: `--permission-mode acceptEdits` (file edits, and common filesystem
 commands such as `mkdir`, `mv` and `cp`, inside the working directory; its test and build commands still
-need rules) or auto mode. Under `dontAsk` or `denyInsteadOfPrompting`, anything no rule or mode allows is
-refused rather than asked, so a pane with only the loop's rules refuses every edit its work needs.
+need rules) or auto mode. What a pane with only the loop's rules does with its work's edits depends on the
+mode: under `dontAsk` every call that would prompt is refused, so it refuses every edit; with
+`denyInsteadOfPrompting` only a call that would otherwise prompt is refused, so in Manual mode it refuses every
+edit too, under `acceptEdits` the edits inside the working directory go ahead (its test and build commands are
+refused without rules), and in auto mode what the classifier approves goes ahead and the rest is refused.
 
 ```json
 {

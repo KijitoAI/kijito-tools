@@ -465,8 +465,10 @@ echo "that would have prompted is denied instead, and AskUserQuestion and the pl
 # denyInsteadOfPrompting every one of them is refused. Say so here, where the person chooses the setup.
 echo "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits,"
 echo "its test and build commands), or --permission-mode acceptEdits (or auto mode) together with"
-echo "\"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused,"
-echo "so a pane with only the loop's rules refuses every edit its work needs."
+echo "\"denyInsteadOfPrompting\": true. With only the loop's rules, under dontAsk every edit its work needs is"
+echo "refused; with denyInsteadOfPrompting only a call that would otherwise prompt is refused: every edit in"
+echo "Manual mode, none inside the working directory under acceptEdits, and in auto mode what the classifier"
+echo "does not approve."
 
 # ── END AT THE PAYOFF ────────────────────────────────────────────────────────────────────────────────
 # ⚠️ SAY THE RESTART PLAINLY, AND SAY WHAT IT AFFECTS. Otherwise the skills simply do not appear, and

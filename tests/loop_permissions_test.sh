@@ -443,7 +443,7 @@ PY
 # refused. The installer (with and without --allow-loop) and the README say so, and name the ways out.
 for o in plain allow; do
   if [ "$o" = plain ]; then f=$flat; else f=$(tr '\n' ' ' <<<"$out_allow" | tr -s ' '); fi
-  grep -qF "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits, its test and build commands), or --permission-mode acceptEdits (or auto mode) together with \"denyInsteadOfPrompting\": true. Under dontAsk or denyInsteadOfPrompting anything not allowed is refused, so a pane with only the loop's rules refuses every edit its work needs." <<<"$f" \
+  grep -qF "Those rules let the loop run, not the work: the work you give the pane needs its own rules (its edits, its test and build commands), or --permission-mode acceptEdits (or auto mode) together with \"denyInsteadOfPrompting\": true. With only the loop's rules, under dontAsk every edit its work needs is refused; with denyInsteadOfPrompting only a call that would otherwise prompt is refused: every edit in Manual mode, none inside the working directory under acceptEdits, and in auto mode what the classifier does not approve." <<<"$f" \
     && grn "$o install: the loop's rules are not the work's (its own rules, or acceptEdits/auto with denyInsteadOfPrompting)" \
     || red "$o install: no 'the loop, not the work' paragraph: $f"
 done
@@ -455,8 +455,10 @@ p = s.split("**The list lets the loop run, not the work.**", 1)
 ok = len(p) == 2
 t = p[1].split("```", 1)[0] if ok else ""
 need = ["`--allow-loop`", "`Edit`", "`Bash(npm test)`", "`--permission-mode acceptEdits`", "auto mode",
-        '`"denyInsteadOfPrompting": true`', "Under `dontAsk` or `denyInsteadOfPrompting`", "refused rather than asked",
-        "refuses every edit its work needs", "its test and build commands still need rules"]
+        '`"denyInsteadOfPrompting": true`', "under `dontAsk` every call that would prompt is refused, so it refuses every edit",
+        "with `denyInsteadOfPrompting` only a call that would otherwise prompt is refused, so in Manual mode it refuses every edit too",
+        "under `acceptEdits` the edits inside the working directory go ahead",
+        "in auto mode what the classifier approves goes ahead and the rest is refused", "its test and build commands still need rules"]
 miss = [n for n in need if n not in t]
 if miss: print("missing:", miss)
 sys.exit(0 if ok and not miss else 1)
