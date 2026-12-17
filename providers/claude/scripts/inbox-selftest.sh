@@ -222,10 +222,29 @@ printf '%s\n' "kijito inbox self-test [persona=$PERSONA]"
 # ── HOP 1: PRODUCER ──────────────────────────────────────────────────────────────────────────────
 # ⚠️ "A producer is running" is a HOST-GLOBAL fact; "a producer covers ME" is a per-persona one, and
 # on a multi-persona machine they come apart routinely. The second is the one that matters here.
+# ⛔ A STREAM FILE IS NOT A PRODUCER (the fifth cold eval, 2026-12-16, stall 5). This hop passed on the file's
+# existence, so a stream left behind when a hand-started producer stopped at a logout or reboot read "ok producer:
+# covers <persona>" while nothing wrote it. Ask the process table instead, as kijito-inbox-start.sh does
+# (kijito_producer_covers: a running producer whose argv names this persona, this stream, or --all-personas).
+# Only where the process table cannot be read at all (2) does the file decide, and then only a stream written in
+# the last 10 minutes, and the line says so.
 producer_ok=0
+_cov=1
 if [ -n "$EVENTS" ] && [ -e "$EVENTS" ]; then
+  _cov=0; kijito_producer_covers "$PERSONA" "$EVENTS" || _cov=$?   # `|| rc=$?`: this script runs under set -e
+fi
+if [ "$_cov" = 0 ]; then
   producer_ok=1
   printf '  ok    producer: covers %s (stream: %s)\n' "$PERSONA" "$EVENTS"
+elif [ "$_cov" = 2 ] && [ -n "$(find "$EVENTS" -mmin -10 2>/dev/null)" ]; then
+  producer_ok=1
+  printf '  ??    producer: could NOT list processes on this host; the stream was written in the last 10 min, so assuming a producer covers %s (stream: %s)\n' "$PERSONA" "$EVENTS"
+elif [ -n "$EVENTS" ] && [ -e "$EVENTS" ]; then
+  if [ "$_cov" = 2 ]; then
+    printf '  FAIL  producer: could NOT list processes on this host, and the stream for %s has not been written in 10 min (%s)\n' "$PERSONA" "$EVENTS"
+  else
+    printf '  FAIL  producer: the stream for %s exists (%s), but no running producer covers %s, so nothing writes it\n' "$PERSONA" "$EVENTS" "$PERSONA"
+  fi
 else
   # Only the DIAGNOSIS depends on the process probe; the hop already failed (no stream). A host where
   # we cannot look (no pgrep, no PowerShell) must not be told "no producer is running".

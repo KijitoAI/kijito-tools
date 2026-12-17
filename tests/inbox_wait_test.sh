@@ -24,7 +24,7 @@ red() { printf "  FAIL  %s\n" "$1"; fail=$((fail+1)); }
 grn() { printf "  ok    %s\n" "$1"; pass=$((pass+1)); }
 
 T="$(mktemp -d)"
-cleanup() { pkill -f "$T/" 2>/dev/null; rm -rf "$T"; }
+cleanup() { stop_producers 2>/dev/null; pkill -f "$T/" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT INT TERM
 H="$T/home"; SH="$T/shim"; mkdir -p "$H" "$SH" "$T/proj"
 # No supervisor on this synthetic machine, even on a Mac with a real launchd job or a Linux runner
@@ -35,6 +35,11 @@ chmod +x "$SH/launchctl" "$SH/systemctl"
 # macOS scans a freshly written executable on its first run (seconds); pay that here, not inside a timing.
 "$SH/launchctl" >/dev/null 2>&1; "$SH/systemctl" >/dev/null 2>&1
 export XDG_CACHE_HOME="$T/xdg"
+# A stand-in producer: a python process whose argv names the persona as the real one's does, so the shared
+# kijito_producer_covers sees it ("kijito-inbox-monitor --persona <p>"). It never writes anything.
+PRODS=""
+producer() { python3 -c 'import time; time.sleep(120)' kijito-inbox-monitor --persona "$1" & PRODS="$PRODS $!"; sleep 0.3; }
+stop_producers() { [ -n "$PRODS" ] && kill $PRODS 2>/dev/null; wait $PRODS 2>/dev/null; PRODS=""; }
 
 w() {  # run the waiter in the synthetic env (foreground); extra args pass through
   env HOME="$H" PATH="$SH:$PATH" CLAUDE_PROJECT_DIR="$T/proj" python3 -I "$WAIT" "$@"
@@ -90,11 +95,43 @@ out=$(cd "$T/proj" && w); rc=$?
 mkdir -p "$H/.kijito-monitor"; : > "$H/.kijito-monitor/tester.jsonl"
 printf '#!/usr/bin/env bash\n[ "$1" = --safe-persona ] && printf %%s "$2"\n' > "$SH/kijito-inbox-monitor"; chmod +x "$SH/kijito-inbox-monitor"
 echo tester > "$T/proj/.kijito_persona"
+producer tester
 OUT="$T/out.marker"; ( cd "$T/proj" && w --max-wait 1 > "$OUT" 2>&1; echo "rc=$?" >> "$OUT" )
 grep -q "TIMEOUT - no wake-worthy event on $H/.kijito-monitor/tester.jsonl" "$OUT" \
   && grn "persona from the .kijito_persona marker resolves to its stream via the shared lib" \
   || red "marker/persona resolution failed: $(cat "$OUT")"
+stop_producers
 rm -f "$T/proj/.kijito_persona"
+
+# 4b. A STREAM NOBODY WRITES (the fifth cold eval, 2026-12-16, stall 5): the persona's stream exists, but no running
+#     producer covers the persona (a producer started by hand stops at logout or reboot). The waiter used to wait on
+#     it without a word (to --max-wait, or forever). Now: exit 2, the "inbox not running" text, the person's step.
+s=$(date +%s); out=$(w --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 5); rc=$?; e=$(( $(date +%s) - s ))
+if [ "$rc" = 2 ] && [ "$e" -le 3 ] && grep -q "INBOX NOT RUNNING" <<<"$out" && grep -q 'write "inbox not running" in your report' <<<"$out" \
+   && grep -q "the person runs ~/.claude/kijito-inbox-start.sh --persona tester" <<<"$out" && grep -q "do not re-arm this waiter" <<<"$out"; then
+  grn "a stream that no running producer covers -> exit 2 at once, 'inbox not running', the person's step"
+else red "a stream nobody writes gave rc=$rc after ${e}s: $out"; fi
+out=$(cd "$T/proj" && echo tester > .kijito_persona && w --max-wait 5); rc=$?; rm -f "$T/proj/.kijito_persona"
+[ "$rc" = 2 ] && grep -q "INBOX NOT RUNNING" <<<"$out" && grn "the same when the persona comes from the marker" || red "marker, no producer: rc=$rc $out"
+# ...with a supervisor installed for the persona: the supervisor's restart, the person's call ("inbox producer down").
+mkdir -p "$T/shim-sd"; cp "$SH/"* "$T/shim-sd/"
+printf '#!/usr/bin/env bash\ncase "$*" in *list-unit-files*) echo "kijito-inbox-monitor@tester.service enabled enabled" ;; esac\nexit 0\n' > "$T/shim-sd/systemctl"
+chmod +x "$T/shim-sd/systemctl"
+out=$(env HOME="$H" PATH="$T/shim-sd:$PATH" CLAUDE_PROJECT_DIR="$T/proj" python3 -I "$WAIT" --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 5); rc=$?
+[ "$rc" = 2 ] && grep -q "INBOX NOT RUNNING" <<<"$out" && grep -q "Restarting it is the person's call" <<<"$out" && grep -q 'inbox producer down' <<<"$out" \
+  && grn "supervised and down: exit 2 with the supervisor's restart as the person's call" || red "supervised, no producer: rc=$rc $out"
+# ...and a producer for ANOTHER persona does not cover this one.
+producer someone-else
+out=$(w --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 5); rc=$?
+[ "$rc" = 2 ] && grep -q "INBOX NOT RUNNING" <<<"$out" && grn "a producer for another persona does not count" || red "sibling producer: rc=$rc $out"
+stop_producers
+# ...while a covering producer, or no persona to check (--events alone), waits as before.
+producer tester
+out=$(w --persona tester --events "$H/.kijito-monitor/tester.jsonl" --max-wait 1); rc=$?
+[ "$rc" = 3 ] && grep -q TIMEOUT <<<"$out" && grn "a running producer covers the persona: it waits (exit 3 at --max-wait)" || red "covered stream: rc=$rc $out"
+stop_producers
+out=$(w --events "$H/.kijito-monitor/tester.jsonl" --max-wait 1); rc=$?
+[ "$rc" = 3 ] && grn "--events with no persona: nothing to check against, it waits as before" || red "--events alone: rc=$rc $out"
 
 # 5. bad arguments -> 1, never the NO STREAM code
 out=$(w --grace -1 2>&1); rc=$?

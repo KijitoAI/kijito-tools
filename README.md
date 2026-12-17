@@ -352,13 +352,16 @@ re-armed. The SessionStart hook and the `kijito-start` skill instead have the ag
 `run_in_background`. It blocks until the first wake-worthy event, prints it and exits; background Bash
 has no time limit, and the exit is what wakes the session. The agent re-arms it first and then reads the
 inbox, so mail that arrives in between is in that read. A source-DOWN alert that recovers within
-`--grace` seconds (default 600) wakes nobody; `--grace 0` wakes on every alert. Exit `2` means no stream
-(nothing is collecting the persona's mail; with a supervisor the line names its restart command as your call,
+`--grace` seconds (default 600) wakes nobody; `--grace 0` wakes on every alert. Exit `2` means no stream, or,
+when it knows the persona, a stream that no running producer covers, by the process table, as the self-test
+asks (so nothing is collecting the persona's mail; with a supervisor the line names its restart command as your call,
 and with none it says that starting one is your step; either way the agent does not re-arm until it runs), and
 `4` means another waiter already watches the stream.
 
 Three hops, and the verdict names the one that broke: **producer** (a producer runs *and covers this
-persona*, not a sibling's) · **stream** (the message actually lands in this persona's event file) ·
+persona*, not a sibling's: asked of the process table, never of the stream file, which outlives a producer
+that stopped; only where the process table cannot be read does a stream written in the last 10 minutes
+count, and the line says so) · **stream** (the message actually lands in this persona's event file) ·
 **consumer** (something wake-capable is attached and would be re-invoked).
 
 Exit codes are the answer: `0` WORKING · `1` NOT WORKING / PARTIAL · `2` COULD NOT MEASURE (no

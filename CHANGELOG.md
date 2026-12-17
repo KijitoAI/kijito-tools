@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A stream nobody writes no longer passes the self-test's producer hop, and the waiter says so.** The hop
+  printed "ok producer: covers <persona>" whenever the stream file existed, and a waiter armed on that file
+  waited without a word (fifth cold eval, stall 5). `inbox-selftest.sh` now asks the process table
+  (`kijito_producer_covers`, as `kijito-inbox-start.sh` does), falling back to the file only where processes
+  cannot be listed (a stream written in the last 10 minutes, and the line says so). `kijito-inbox-wait.py` asks
+  the same at start when it knows the persona and exits 2 (`INBOX NOT RUNNING`) with the person's step:
+  `inbox not running` with no supervisor, the supervisor's restart as the person's call with one. Tests:
+  `inbox_selftest_test.sh`, `inbox_wait_test.sh`.
 - **An armed pane is told that it counts as unattended.** The inbox person-step lines say "if someone is
   attending, tell them ... or run it if they approve the prompt; unattended, write ... in your report", and an
   armed pane is driven by its own catch-up prompt, which an agent can read as someone attending (fifth cold

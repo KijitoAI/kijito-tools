@@ -20,6 +20,12 @@ red() { printf "  FAIL  %s\n" "$1"; fail=$((fail+1)); }
 grn() { printf "  ok    %s\n" "$1"; pass=$((pass+1)); }
 
 echo "inbox self-test checks:"
+# A stand-in producer: a python process whose argv names the persona as the real one's does, so the shared
+# kijito_producer_covers (the producer hop's question) sees it. It never writes anything.
+PRODS=""
+producer() { python3 -c 'import time; time.sleep(120)' kijito-inbox-monitor --persona "$1" & PRODS="$PRODS $!"; sleep 0.3; }
+stop_producers() { [ -n "$PRODS" ] && kill $PRODS 2>/dev/null; wait $PRODS 2>/dev/null; PRODS=""; }
+trap stop_producers EXIT INT TERM
 
 # 1. the canary must be clean — it is what proves each hop is NAMED, not merely that something broke
 out="$("$SELFTEST" --canary 2>&1)"; rc=$?
@@ -99,8 +105,10 @@ cat > "$SH/curl" <<'SHIM'
 printf '403'; exit 0
 SHIM
 chmod +x "$SH/curl"
+producer rotester
 out="$(HOME="$H" KIJITOMON_TOKEN_FILE="$H/.claude_token" KIJITOMON_BIN="$(type -P false)" PATH="$SH:$PATH" \
         "$SELFTEST" --persona rotester --timeout 3 2>&1)"; rc=$?
+stop_producers
 if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q "cannot SEND" \
    && printf '%s' "$out" | grep -q 'kijito_hive_send(persona="rotester", to="rotester"' \
    && ! printf '%s' "$out" | grep -q 'scopes=' \
@@ -143,8 +151,10 @@ case "\$*" in *'"force":true'*) printf '200' ;; *) printf '409' ;; esac
 exit 0
 SHIM
 chmod +x "$SH/curl"
+producer selfsend
 out="$(HOME="$H" KIJITOMON_TOKEN_FILE="$H/.claude_token" KIJITOMON_BIN="$(type -P false)" PATH="$SH:$PATH" \
         "$SELFTEST" --persona selfsend --timeout 2 2>&1)"; rc=$?
+stop_producers
 if grep -q '"to":"selfsend","persona":"selfsend","force":true' "$H/curl-args" 2>/dev/null \
    && ! printf '%s' "$out" | grep -q "HTTP 409"; then
   grn "the self-test send to self carries force:true (no 409 self_send_refused)"
@@ -170,8 +180,10 @@ chmod +x "$SH/curl"
 XDG_CACHE_HOME="$H/xdg" python3 -I "$REPO/providers/claude/scripts/kijito-inbox-wait.py" --events "$EV" --max-wait 60 > "$H/waiter.out" 2>&1 &
 WPID=$!
 i=0; until pgrep -f "^tail -n 0 -F $EV\$" >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done
+producer waitee
 out="$(HOME="$H" KIJITOMON_TOKEN_FILE="$H/.claude_token" KIJITOMON_BIN="$(type -P false)" PATH="$SH:$PATH" \
         "$SELFTEST" --persona waitee --timeout 6 --require-consumer 2>&1)"; rc=$?
+stop_producers
 wait "$WPID"; wrc=$?
 if [ "$rc" -eq 0 ] && [ "$wrc" -eq 0 ] && printf '%s' "$out" | grep -q "consumer was attached when the test message landed" \
    && grep -q '"id": 2' "$H/waiter.out"; then
@@ -180,6 +192,42 @@ else
   red "one-shot waiter: selftest rc=$rc waiter rc=$wrc: $out :: $(cat "$H/waiter.out")"
 fi
 rm -rf "$H" "$SH"
+
+# 10. A STREAM NOBODY WRITES IS NOT A PRODUCER (the fifth cold eval, 2026-12-16, stall 5). The hop passed on the stream
+#     FILE's existence, so a stream left behind when a hand-started producer stopped at a logout or reboot read
+#     "ok producer: covers <persona>" while nothing wrote it. It now asks the process table, as
+#     kijito-inbox-start.sh does (kijito_producer_covers), and falls back to the file only where the process table
+#     cannot be read, saying so.
+H="$(mktemp -d)"; mkdir -p "$H/.kijito-monitor"
+printf '{"event": "armed", "persona": "stale", "cursor": 1}\n' > "$H/.kijito-monitor/stale.jsonl"
+out="$(HOME="$H" KIJITOMON_BIN="$(type -P false)" "$SELFTEST" --persona stale --no-send 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "failing hop: PRODUCER" \
+   && printf '%s' "$out" | grep -q "FAIL  producer: the stream for stale exists" \
+   && ! printf '%s' "$out" | grep -q "ok    producer"; then
+  grn "a stream with no running producer: the PRODUCER hop fails (not 'ok producer: covers'), non-zero"
+else red "stale stream gave rc=$rc: $out"; fi
+producer someone-else
+out="$(HOME="$H" KIJITOMON_BIN="$(type -P false)" "$SELFTEST" --persona stale --no-send 2>&1)"; rc=$?
+stop_producers
+printf '%s' "$out" | grep -q "failing hop: PRODUCER" && grn "a producer for another persona does not cover this one" || red "sibling producer counted: rc=$rc $out"
+producer stale
+out="$(HOME="$H" KIJITOMON_BIN="$(type -P false)" "$SELFTEST" --persona stale --no-send 2>&1)"; rc=$?
+stop_producers
+printf '%s' "$out" | grep -q "ok    producer: covers stale" && ! printf '%s' "$out" | grep -q "failing hop: PRODUCER" \
+  && grn "with a running producer for the persona: 'ok producer: covers stale'" || red "covered stream: rc=$rc $out"
+# No way to list processes (no pgrep on PATH): the file decides, only if written in the last 10 minutes, and it says so.
+NP="$(mktemp -d)"
+for c in bash sh env cat head tr sed grep find dirname basename date mktemp rm mkdir chmod sleep uname ps awk wc cut printf python3 jq; do
+  p=$(type -P "$c") && ln -s "$p" "$NP/$c"
+done
+out="$(HOME="$H" KIJITOMON_BIN="$(type -P false)" PATH="$NP" bash "$SELFTEST" --persona stale --no-send 2>&1)"; rc=$?
+printf '%s' "$out" | grep -q "??    producer: could NOT list processes on this host; the stream was written in the last 10 min" \
+  && grn "no process table, a fresh stream: the producer hop rests on the file, and says so" || red "no pgrep, fresh stream: rc=$rc $out"
+touch -t 202001010000 "$H/.kijito-monitor/stale.jsonl"
+out="$(HOME="$H" KIJITOMON_BIN="$(type -P false)" PATH="$NP" bash "$SELFTEST" --persona stale --no-send 2>&1)"; rc=$?
+printf '%s' "$out" | grep -q "FAIL  producer: could NOT list processes on this host, and the stream for stale has not been written in 10 min" \
+  && grn "no process table, an old stream: the producer hop fails, and says why" || red "no pgrep, old stream: rc=$rc $out"
+rm -rf "$H" "$NP"
 
 echo
 echo "passed: $pass   failed: $fail"
