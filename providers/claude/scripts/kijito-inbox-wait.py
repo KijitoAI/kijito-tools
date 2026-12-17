@@ -163,6 +163,8 @@ def _armed_note():
     3). The SessionStart hook says so on the armed pane's own session; this asks the same question it does
     (lifecycle-lib.sh: the pane, $TMUX for a tmux pane, lc_hook_owns_pane, lc_is_armed), so a headless claude -p in
     the pane gets nothing. Anything it cannot read: nothing (the line stays as it was).
+    Accepted (plan E review 1, N5): a subagent that runs this waiter inside an armed pane also gets the sentence; its
+    Bash cannot be told from its parent's here, and it is true for it too (no one can type to a subagent).
     """
     lc = None
     for cand in (os.path.join(HERE, "lifecycle-lib.sh"),
