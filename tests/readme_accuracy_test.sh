@@ -80,7 +80,9 @@ grep -q '3 times in a row or 20 times in total' <<<"$UP" && grep -q 'resumes pro
   && grep -qF 'https://code.claude.com/docs/en/permission-modes' <<<"$UP" \
   && grn "Unattended panes: auto mode falls back to prompts (3 in a row or 20 in total, from Claude Code's docs)" \
   || red "Unattended panes does not say auto mode falls back to prompts after 3 blocks in a row or 20 in total"
-grep -qE 'For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk` or `"denyInsteadOfPrompting": true`' <<<"$UP" \
+# (Since the fifth cold eval, stall 2, denyInsteadOfPrompting is recommended per launch, with --settings: in user
+# settings it reaches every Claude Code session on the machine. tests/loop_permissions_test.sh part D pins that.)
+grep -qE 'For a pane meant to run for days, use the allow list below together with `--permission-mode dontAsk`, or with `"denyInsteadOfPrompting": true` passed for that launch only' <<<"$UP" \
   && grn "Unattended panes recommends the allow list with dontAsk or denyInsteadOfPrompting for days-long panes" \
   || red "no days-long recommendation (allow list + dontAsk or denyInsteadOfPrompting)"
 # totalTokensReminder is not in Claude Code's public settings reference: wherever the README presents it, it says
