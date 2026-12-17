@@ -528,8 +528,9 @@ To stop all autonomous sending and clearing, create the file `~/.claude/.lifecyc
 ## Unattended panes: permissions
 
 After every `/clear` an armed pane runs commands by itself: the catch-up skill, the inbox waiter, the
-context check, the memory pass and `self-clear.sh`. In Claude Code's default mode each one waits for an
-approval unless a rule allows it, and nobody is there to give it: the heartbeat never types into a menu,
+context check, the memory pass and `self-clear.sh`. In Manual mode each one waits for an approval unless a
+rule allows it (auto mode, too, goes back to asking after repeated blocks, below), and nobody is there to give
+it: the heartbeat never types into a menu,
 and an approval prompt is a menu (after a quiet window the lifecycle log shows `HEARTBEAT_SKIP … shows an
 interactive menu`). **So the loop needs one of these, or the first prompt after a `/clear` stops the pane:**
 
@@ -537,8 +538,11 @@ interactive menu`). **So the loop needs one of these, or the first prompt after 
   yourself, or run the installer again with `--allow-loop` (`npx kijito-tools --allow-loop`), which backs
   up `settings.json` and appends exactly these rules to `permissions.allow`, keeping yours. Without that
   flag the installer writes no permission rules.
-- **Auto mode**: `~/.claude/claude-armed.sh --permission-mode auto` (where your plan has it). A
-  classifier reviews each action instead of prompting; it can still refuse one, and it falls back to
+- **Auto mode**: recent Claude Code versions start interactive terminal sessions in auto mode unless a
+  settings file sets another `defaultMode` or turns auto mode off, or auto mode is not available to the session
+  (Claude Code's [permission modes](https://code.claude.com/docs/en/permission-modes) docs name v2.1.283, and,
+  for organizations with the HIPAA configuration, v2.1.326); `~/.claude/claude-armed.sh --permission-mode auto`
+  asks for it either way. A classifier reviews each action instead of prompting; it can still refuse one, and it falls back to
   prompts: per Claude Code's
   [permission modes](https://code.claude.com/docs/en/permission-modes) documentation, if the classifier
   blocks an action 3 times in a row or 20 times in total, auto mode pauses and Claude Code resumes

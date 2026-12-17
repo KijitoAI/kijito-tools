@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The README no longer frames Manual as Claude Code's default and auto mode as an opt-in.** Claude Code's
+  permission-modes docs make auto mode the built-in starting mode of interactive terminal sessions on recent
+  versions (they name v2.1.283, and v2.1.326 under the HIPAA configuration), unless a settings file sets another
+  `defaultMode` or turns auto mode off (fifth cold eval, "Docs vs code"). "Unattended panes" now says so, and no
+  longer says "where your plan has it". `readme_accuracy_test.sh` pins it, and the per-mode refusal text.
 - **One systemd command for restarting a supervised producer.** `kijito-start` and the README's troubleshooting said
   `systemctl --user restart kijito-inbox-monitor@<P>`, while the hook, the waiter and the lib say
   `systemctl --user enable --now kijito-inbox-monitor@<P>` (fifth cold eval, "Docs vs code"). Both now say the

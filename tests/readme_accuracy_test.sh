@@ -100,6 +100,22 @@ n=$(sed -n 's/^COUNT //p' "$T/ttr.txt")
 [ "${n:-0}" -ge 1 ] && grn "the README mentions totalTokensReminder ($n paragraph(s)) - the check is not blind" || red "the README no longer mentions totalTokensReminder: update this check"
 while IFS= read -r l; do case "$l" in ok*) grn "${l#ok    }" ;; FAIL*) red "${l#FAIL  }" ;; esac; done < <(grep -E '^(ok|FAIL) ' "$T/ttr.txt")
 
+echo "what the fifth cold eval (2026-12-16) found in the docs:"
+# Auto mode is the built-in starting mode of recent Claude Code versions for interactive terminal sessions
+# (permission-modes docs: v2.1.283, and v2.1.326 under the HIPAA configuration), unless a settings file sets another
+# defaultMode or turns auto mode off. The README framed Manual as the default and auto mode as an opt-in "where your
+# plan has it".
+UP=$(awk '/^## Unattended panes: permissions/ { on = 1; next } on && /^## / { exit } on' "$README" | tr '\n' ' ' | tr -s ' ')
+grep -qF 'recent Claude Code versions start interactive terminal sessions in auto mode unless a settings file sets another `defaultMode` or turns auto mode off' <<<"$UP" \
+  && ! grep -qF '(where your plan has it)' <<<"$UP" && ! grep -qF "In Claude Code's default mode each one waits" <<<"$UP" \
+  && grn "Unattended panes: recent versions start in auto mode; Manual is not called the default, auto mode not an opt-in by plan" \
+  || red "Unattended panes still frames Manual as the default or auto mode as 'where your plan has it'"
+# "refuses every edit" was said of dontAsk and denyInsteadOfPrompting alike; denyInsteadOfPrompting refuses only what
+# would otherwise prompt, so acceptEdits and auto mode's classifier still let a call through (settings reference).
+grep -qF 'under `acceptEdits` the edits inside the working directory go ahead' <<<"$UP" \
+  && ! grep -qF 'Under `dontAsk` or `denyInsteadOfPrompting`, anything no rule or mode allows is refused rather than asked, so a pane with only the loop' <<<"$UP" \
+  && grn "Unattended panes: what is refused is said per mode (dontAsk, and denyInsteadOfPrompting in Manual, acceptEdits, auto)" \
+  || red "Unattended panes still says denyInsteadOfPrompting refuses every edit whatever the mode"
 echo "one command for one step (the fifth cold eval, 2026-12-16):"
 # One command for one step: kijito-start and the README's troubleshooting restart a systemd producer with the
 # lib's command (kijito_restart_hint), the one the hook, the waiter and the self-test print.
