@@ -100,6 +100,16 @@ n=$(sed -n 's/^COUNT //p' "$T/ttr.txt")
 [ "${n:-0}" -ge 1 ] && grn "the README mentions totalTokensReminder ($n paragraph(s)) - the check is not blind" || red "the README no longer mentions totalTokensReminder: update this check"
 while IFS= read -r l; do case "$l" in ok*) grn "${l#ok    }" ;; FAIL*) red "${l#FAIL  }" ;; esac; done < <(grep -E '^(ok|FAIL) ' "$T/ttr.txt")
 
+echo "one command for one step (the fifth cold eval, 2026-12-16):"
+# One command for one step: kijito-start and the README's troubleshooting restart a systemd producer with the
+# lib's command (kijito_restart_hint), the one the hook, the waiter and the self-test print.
+lib_cmd=$(bash -c '. "$1"; kijito_restart_hint systemd "<P>"' _ "$REPO/providers/claude/scripts/kijito-persona-lib.sh")
+skill="$REPO/providers/claude/skills/kijito-start/SKILL.md"
+[ "$lib_cmd" = 'systemctl --user enable --now kijito-inbox-monitor@<P>' ] && grep -qF "\`$lib_cmd\`" "$skill" \
+  && grep -qF "\`${lib_cmd/<P>/<name>}\`" "$README" && ! grep -q 'systemctl --user restart kijito-inbox-monitor' "$skill" "$README" \
+  && grn "kijito-start and the README name the lib's systemd command ($lib_cmd), never 'systemctl --user restart'" \
+  || red "the systemd restart command differs from the lib's ('$lib_cmd'): $(grep -n 'systemctl --user' "$skill" "$README" | cut -c1-120)"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]

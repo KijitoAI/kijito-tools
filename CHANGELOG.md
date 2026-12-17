@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **One systemd command for restarting a supervised producer.** `kijito-start` and the README's troubleshooting said
+  `systemctl --user restart kijito-inbox-monitor@<P>`, while the hook, the waiter and the lib say
+  `systemctl --user enable --now kijito-inbox-monitor@<P>` (fifth cold eval, "Docs vs code"). Both now say the
+  lib's; `readme_accuracy_test.sh` takes it from `kijito_restart_hint` and checks both files.
 - **What `denyInsteadOfPrompting` refuses is said per mode.** The README and the installer said a pane with only
   the loop's rules "refuses every edit its work needs" under `dontAsk` or `denyInsteadOfPrompting` alike (fifth
   cold eval, "Docs vs code"). True under `dontAsk`, and under `denyInsteadOfPrompting` in Manual mode; but that
