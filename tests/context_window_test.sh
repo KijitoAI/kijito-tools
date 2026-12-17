@@ -129,6 +129,11 @@ out=$(feed snof 1000000 220200)
 out=$(myctx CLAUDE_CODE_SESSION_ID=snof)
 [[ "$out" == "context: 220200 tok = 22.0% of 1000k"* ]] && grep -qF "[of the model's maximum window, not of the auto-compact window" <<<"$out" \
   && grn "myctx.sh: 22.0% of 1000k, marked as a share of the maximum window" || red "myctx without a compaction window: '$out'"
+grep -qF "on Claude Code 2.1.334 or later a 1M model on auto usually has a 400k auto-compact window" <<<"$out" \
+  && grep -qF "before 2.1.334, or launched with --autocompact 1M, the window is the 1M maximum" <<<"$out" \
+  && ! grep -qF "a 1M model compacts near 400k by default" <<<"$out" && [ "$(grep -o '=' <<<"$out" | grep -c .)" = 1 ] \
+  && grn "the note is true on every version: 400k from 2.1.334 on auto, the maximum before it or with --autocompact 1M (plan E review 1, N2)" \
+  || red "the unknown-window note: '$out'"
 ledger sold 220200
 out=$(feed sold 1000000 220200 ',"used_percentage":22' ',"version":"2.1.335"')
 [[ "$out" == *"ctx 220k/1m (22%)" ]] && [ -z "$(sed -n 2p "$LC/ctx-window.sold")" ] \

@@ -97,12 +97,15 @@ case "$used" in
 esac
 
 # A window over 200k that the status line recorded with no auto-compact window (no used_percentage in its feed, or a
-# Claude Code before v2.1.336): the figure is of the maximum, and Claude Code may compact well before it. Say so.
+# Claude Code before v2.1.336): the figure is of the maximum, and Claude Code may compact well before it. Say so,
+# truly for every version (plan E review 1, N2): the 400K `auto` window on a 1M model starts at 2.1.334 (model-config:
+# "You run a Claude Code version before v2.1.334 | 1M", among other cases that raise it), and a session launched with
+# --autocompact 1M has a 1M window too.
 unknown=""; [ -z "$assumed" ] && [ -z "$cwin" ] && [ "$win" -gt 200000 ] && unknown=1
 awk -v u="$used" -v w="$win" -v a="$assumed" -v m="$maxw" -v k="$unknown" 'BEGIN{
   if (m != "") printf "context: %d tok = %.1f%% of %dk, this session'"'"'s auto-compact window (model maximum %dk; Claude Code compacts a little before the window)   (free: %.1f%%, ~%d tok left in the auto-compact window)", u, u/w*100, w/1000, m/1000, (1-u/w)*100, w-u
   else printf "context: %d tok = %.1f%% of %dk   (free: %.1f%%, ~%d tok)", u, u/w*100, w/1000, (1-u/w)*100, w-u
-  if (k != "") printf "   [of the model'"'"'s maximum window, not of the auto-compact window, which it did not report: a 1M model compacts near 400k by default, so there the recycle target is about 240k tokens]"
+  if (k != "") printf "   [of the model'"'"'s maximum window, not of the auto-compact window, which it did not report: on Claude Code 2.1.334 or later a 1M model on auto usually has a 400k auto-compact window, so there the recycle target is about 240k tokens; before 2.1.334, or launched with --autocompact 1M, the window is the 1M maximum]"
   # No "=" in this suffix: self-clear.sh reads the figure after the line'"'"'s only "=".
   if (a != "") { if (u <= 200000) printf "   [window ASSUMED, not measured: on a 200k window this is %.1f%%]", u/200000*100
                  else printf "   [window ASSUMED, not measured: more than 200k tokens, so not a 200k window]" }
