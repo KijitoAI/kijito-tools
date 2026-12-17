@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.31
 
 - **The plugin installs from Anthropic's plugin directory again: `claude plugin install
   kijito@anthropic-plugin-directory`.** 0.2.30 replaced that command, believing the marketplace name was reserved
