@@ -30,8 +30,8 @@
 # differ (plan E review 1, M1, corrected this text: it said the derived window was where Claude Code compacts).
 # Rounding: used_percentage may be a whole number, so at low usage the implied window is coarse (at 8% a
 # whole-number percentage can be 6% off). A window is derived only from 10% up (at most
-# 5% off there, under 1% by the recycle target), is capped at the maximum, read as the maximum when within 3% of
-# it, and refused below 100K (the smallest window Claude Code accepts); under 10% the last window derived for this
+# 5% off there, under 1% by the recycle target), is capped at the maximum, read as the maximum when within that
+# rounding error of it (50/p percent, at least 3%), and refused below 100K (the smallest window Claude Code accepts); under 10% the last window derived for this
 # session and this maximum is kept, so a compaction does not drop it, and so is it when used_percentage is missing
 # or null (only a feed naming a version before 2.1.336 has no window). Before v2.1.336, or before anything is
 # derived (a feed that never carries the field included): the maximum, as before, and myctx.sh says so past 200K.
@@ -88,7 +88,11 @@ if [ -n "$win" ]; then
     if (p !~ /^[0-9]+(\.[0-9]+)?$/ || t !~ /^[0-9]+$/) { print "keep"; exit }
     if (p + 0 < 10 || t + 0 <= 0) { print "keep"; exit }
     c = int(t * 100 / p + 0.5)
-    if (c > w || c * 100 >= w * 97) c = w
+    # Read as the maximum within the rounding error a whole-number p can carry: up to 50/p percent (5% at 10%,
+    # 2.5% at 20%), and never less than 3%. A flat 3% let `--autocompact 1M` at 96,000 tokens (9.6% sent as 10)
+    # derive 960,000 and show "/960k · 1m max" (plan E review 1, N3).
+    tol = 50 / p; if (tol < 3) tol = 3
+    if (c > w || c * 100 >= w * (100 - tol)) c = w
     if (c < 100000 && c < w) { print "keep"; exit }
     print c }')
   case "$_sl_new" in

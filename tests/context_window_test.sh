@@ -114,6 +114,23 @@ ledger s400 25000
 out=$(feed s400 1000000 25000 ',"used_percentage":null' ',"version":"2.1.335"')
 [[ "$out" == *"ctx 25k/1m (2%)"* ]] && [ -z "$(sed -n 2p "$LC/ctx-window.s400")" ] \
   && grn "only a feed naming a version before 2.1.336 drops it" || red "v2.1.335 null: '$out' record '$(cat "$LC/ctx-window.s400")'"
+# Near the maximum, a whole-number percentage at 10-20% is too coarse to tell a window from the maximum (plan E review
+# 1, N3): `--autocompact 1M` at 96,000 tokens (9.6%, sent as 10) implied 960,000 and showed "/960k · 1m max".
+ledger sac 96000
+out=$(feed sac 1000000 96000 ',"used_percentage":10' ',"version":"2.1.340"')
+[[ "$out" == *"ctx 96k/1m (10%)" ]] && [ "$(sed -n 2p "$LC/ctx-window.sac")" = 1000000 ] \
+  && grn "--autocompact 1M at 96,000 tokens (10%): the maximum, no '/960k · 1m max' ('$out')" || red "1M window at 10%: '$out' record '$(cat "$LC/ctx-window.sac")'"
+out=$(myctx CLAUDE_CODE_SESSION_ID=sac)
+[[ "$out" == "context: 96000 tok = 9.6% of 1000k   (free: 90.4%, ~904000 tok)" ]] && grn "myctx there: 9.6% of 1000k, no compaction claim" || red "myctx, 1M window at 10%: '$out'"
+ledger sac12 115200
+out=$(feed sac12 1000000 115200 ',"used_percentage":12' ',"version":"2.1.340"')
+[[ "$out" == *"ctx 115k/1m (12%)" ]] && grn "the same at 12% (11.52 sent as 12 implies 960,000): the maximum" || red "1M window at 12%: '$out' record '$(cat "$LC/ctx-window.sac12")'"
+ledger s900 180000
+out=$(feed s900 1000000 180000 ',"used_percentage":20' ',"version":"2.1.340"')
+[[ "$out" == *"ctx 180k/900k (20%) · 1m max"* ]] && grn "a real 900k window at 20% is still told apart from the maximum ('$out')" || red "900k at 20%: '$out'"
+ledger s40 40000
+out=$(feed s40 1000000 40000 ',"used_percentage":10' ',"version":"2.1.340"')
+[[ "$out" == *"ctx 40k/400k (10%) · 1m max"* ]] && grn "a 400k window at 10% is still derived ('$out')" || red "400k at 10%: '$out'"
 # Any window the feed implies is used as it comes, not only 400K: a feed implying 367K gives 367k.
 ledger s367 220200
 out=$(feed s367 1000000 220200 ',"used_percentage":60' ',"version":"2.1.340"')

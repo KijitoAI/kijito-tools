@@ -54,7 +54,8 @@ field names the window, so the status line works it out, `total_input_tokens * 1
 both: `ctx 220k/400k (55%) · 1m max` on a 1M model on `auto`, whose auto-compact window is 400K (60% of it is
 240K, well before the compaction). It does that from 10% up, because a
 whole-number percentage is too coarse below it (at 8% it can be 6% off; from 10% at most 5%, and under 1% by
-the recycle target), it never goes past the maximum, and under 10% (after a compaction, say), or when
+the recycle target), it never goes past the maximum (and reads a window within that rounding error of the
+maximum as the maximum), and under 10% (after a compaction, say), or when
 `used_percentage` is missing or null (the docs say it "may be `null` early in the session"), it keeps the window
 it last worked out for the session. Until it has worked one out, and on a Claude Code before 2.1.336, the figure
 is of the maximum, as before.
