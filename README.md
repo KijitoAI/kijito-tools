@@ -780,8 +780,9 @@ measures again and recycles only at the target. The installer never changes your
   installed, and it is not running. Restarting it is your call, since the loop's allow list leaves
   `systemctl --user …` and `launchctl kickstart …` to prompt on purpose: run the command the agent names
   (`launchctl kickstart -k gui/$(id -u)/com.kijito.inbox-monitor`, or
-  `systemctl --user enable --now kijito-inbox-monitor@<name>`), or approve it when the agent asks. Meanwhile the
-  agent peeks at its mail itself and carries on.
+  `systemctl --user enable --now kijito-inbox-monitor@<name>`), or approve it when the agent asks. On an armed
+  pane the agent does not ask: it counts as unattended unless you type to it. Meanwhile the agent peeks at its
+  mail itself and carries on.
 - **`off` in another pane did not stop the agent.** Without `--pane`, `arm-session.sh` acts on the pane
   of the shell it runs in. From another pane it now refuses (exit 4) and prints the command to use:
   `~/.claude/arm-session.sh --pane %N off`; run by the claude in another pane, whose own pane was not
