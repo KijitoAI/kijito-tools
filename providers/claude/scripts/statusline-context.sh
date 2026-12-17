@@ -27,12 +27,14 @@
 # the ~367K where compaction runs: 60% of it, 240K, is well before that), and it goes on line 2 of
 # ctx-window.<session_id> (line 1 stays the maximum, for older readers); the figure every loop script acts on is
 # the share of THAT window. ctx-used.<session_id> becomes "<used> <auto-compact window> <maximum>" when the two
-# differ (plan E review 1, M1, corrected this text: it said the derived window was where Claude Code compacts). Rounding: used_percentage may be a whole number, so at low usage the implied
-# window is coarse (at 8% a whole-number percentage can be 6% off). A window is derived only from 10% up (at most
+# differ (plan E review 1, M1, corrected this text: it said the derived window was where Claude Code compacts).
+# Rounding: used_percentage may be a whole number, so at low usage the implied window is coarse (at 8% a
+# whole-number percentage can be 6% off). A window is derived only from 10% up (at most
 # 5% off there, under 1% by the recycle target), is capped at the maximum, read as the maximum when within 3% of
 # it, and refused below 100K (the smallest window Claude Code accepts); under 10% the last window derived for this
-# session and this maximum is kept, so a compaction does not drop it. Without the field, before v2.1.336, or
-# before anything is derived: the maximum, as before, and myctx.sh says so on a window past 200K.
+# session and this maximum is kept, so a compaction does not drop it, and so is it when used_percentage is missing
+# or null (only a feed naming a version before 2.1.336 has no window). Before v2.1.336, or before anything is
+# derived (a feed that never carries the field included): the maximum, as before, and myctx.sh says so past 200K.
 input=$(cat)
 
 model=$(printf '%s' "$input" | jq -r '.model.display_name // "Claude"')
@@ -74,10 +76,16 @@ if [ -n "$win" ]; then
   _sl_cw=$(printf '%s' "$input" | jq -r '[(.context_window.used_percentage // "" | tostring),
             (.context_window.total_input_tokens // "" | tostring), (.version // "" | tostring)] | join("|")' 2>/dev/null)
   IFS='|' read -r _sl_up _sl_ti _sl_ver <<<"$_sl_cw"
+  # ⛔ ONLY AN EXPLICIT VERSION BEFORE 2.1.336 MEANS "NO WINDOW" (plan E review 1, N1). A used_percentage that is
+  # missing or null on a 2.1.336+ (or versionless) feed is a render with nothing to work out, not a session without
+  # an auto-compact window: the docs say it "may be `null` early in the session", and current_usage is "null or all
+  # zeros after `/compact` until the next API call", the very render after which the armed catch-up says "measure
+  # now". Dropping the kept window there put myctx back on the maximum and, at high usage, wrote "<used> <maximum>"
+  # to ctx-used, so recycle-hint.sh cleared its once-per-crossing marker and spoke twice for one crossing. Keep it.
   _sl_new=$(awk -v p="$_sl_up" -v t="$_sl_ti" -v w="$win" -v v="$_sl_ver" 'BEGIN {
-    if (p !~ /^[0-9]+(\.[0-9]+)?$/ || t !~ /^[0-9]+$/) { print "none"; exit }
     if (v != "" && split(v, a, ".") >= 3 && a[1] ~ /^[0-9]+$/ && a[2] ~ /^[0-9]+$/ && a[3] ~ /^[0-9]+/) {
       x = a[1] * 1000000 + a[2] * 1000 + (a[3] + 0); if (x < 2001336) { print "none"; exit } }   # before v2.1.336
+    if (p !~ /^[0-9]+(\.[0-9]+)?$/ || t !~ /^[0-9]+$/) { print "keep"; exit }
     if (p + 0 < 10 || t + 0 <= 0) { print "keep"; exit }
     c = int(t * 100 / p + 0.5)
     if (c > w || c * 100 >= w * 97) c = w

@@ -97,6 +97,23 @@ ledger s400 20000
 out=$(feed s400 1000000 20000 ',"used_percentage":5' ',"version":"2.1.340"')
 [[ "$out" == *"/400k ("*"· 1m max"* ]] && [ "$(sed -n 2p "$LC/ctx-window.s400")" = 400000 ] \
   && grn "after a compaction (5%, too coarse to work out a window) the session keeps its 400k window" || red "after a compaction: '$out' record '$(cat "$LC/ctx-window.s400")'"
+# A used_percentage that is null (the docs: it "may be `null` early in the session"; after /compact the usage reads
+# null or zeros until the next API call) or missing, on a 2.1.336+ feed, keeps the kept window (plan E review 1, N1).
+ledger s400 30000
+out=$(feed s400 1000000 0 ',"used_percentage":null' ',"version":"2.1.340"')
+[[ "$out" == *"ctx 30k/400k (8%) · 1m max"* ]] && [ "$(sed -n 2p "$LC/ctx-window.s400")" = 400000 ] \
+  && grn "used_percentage null after a derived window: the 400k window is kept ('$out')" || red "null after a derived window: '$out' record '$(cat "$LC/ctx-window.s400")'"
+out=$(myctx CLAUDE_CODE_SESSION_ID=s400)
+[[ "$out" == "context: 30000 tok = 7.5% of 400k, this session's auto-compact window"* ]] && ! grep -qF "of the model's maximum window" <<<"$out" \
+  && grn "myctx after that null render: still of the 400k window, no 'maximum' note" || red "myctx after null: '$out'"
+ledger s400 250000
+out=$(feed s400 1000000 250000 '' ',"version":"2.1.340"')
+[[ "$out" == *"ctx 250k/400k (62%) · 1m max"* ]] && [ "$(cat "$LC/ctx-used.s400")" = "250000 400000 1000000" ] \
+  && grn "used_percentage missing at high usage: the window kept, ctx-used '250000 400000 1000000'" || red "missing at high usage: '$out' ctx-used '$(cat "$LC/ctx-used.s400")'"
+ledger s400 25000
+out=$(feed s400 1000000 25000 ',"used_percentage":null' ',"version":"2.1.335"')
+[[ "$out" == *"ctx 25k/1m (2%)"* ]] && [ -z "$(sed -n 2p "$LC/ctx-window.s400")" ] \
+  && grn "only a feed naming a version before 2.1.336 drops it" || red "v2.1.335 null: '$out' record '$(cat "$LC/ctx-window.s400")'"
 # Any window the feed implies is used as it comes, not only 400K: a feed implying 367K gives 367k.
 ledger s367 220200
 out=$(feed s367 1000000 220200 ',"used_percentage":60' ',"version":"2.1.340"')

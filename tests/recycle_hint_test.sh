@@ -42,7 +42,7 @@ chmod +x "$T/claude"
 ptu() {  # $1 = session id, $2 = extra JSON fields -> a PostToolUse input as Claude Code sends it
   printf '{"session_id":"%s","transcript_path":"/nonexistent","cwd":"%s","permission_mode":"default","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"x","stderr":"","interrupted":false},"tool_use_id":"toolu_1"%s}' "$1" "$T/proj" "${2:-}"
 }
-for s in s1 s2 s3 s4 s5 s6 s7 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18; do ptu "$s" > "$T/in/$s.json"; done
+for s in s1 s2 s3 s4 s5 s6 s7 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19; do ptu "$s" > "$T/in/$s.json"; done
 ptu s4 ',"agent_id":"a4d2c8f1e0b3a297","agent_type":"Explore"' > "$T/in/s4sub.json"
 printf 'this is not json {' > "$T/in/broken.txt"
 printf '{"hook_event_name":"PostToolUse","tool_name":"Read"}' > "$T/in/nosid.json"
@@ -54,6 +54,8 @@ printf '{"type":"user","message":{"content":"hi"}}\n' > "$T/tr0.jsonl"
 # Claude Code's auto-compact window is 400K and compaction runs at about 367K; model-config docs; plan E review 1, M1).
 printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":219200,"cache_creation_input_tokens":0}}}\n' > "$T/tr220.jsonl"
 printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":239000,"cache_creation_input_tokens":0}}}\n' > "$T/tr240.jsonl"
+printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":249000,"cache_creation_input_tokens":0}}}\n' > "$T/tr250.jsonl"
+printf '{"type":"assistant","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":251000,"cache_creation_input_tokens":0}}}\n' > "$T/tr252.jsonl"
 
 cat > "$T/pane.sh" <<EOF
 #!/usr/bin/env bash
@@ -101,6 +103,12 @@ run e2e400 "$T/in/s16.json" --model opus
 printf '{"session_id":"s18","version":"2.1.340","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":220200,"used_percentage":55},"transcript_path":"$T/tr220.jsonl"}' \
   | bash "$SD/statusline-context.sh" > /dev/null 2>&1
 run e2e400-55 "$T/in/s18.json" --model opus
+# One crossing, with a render whose used_percentage is null in the middle (plan E review 1, N1): 60% of 400k (the
+# line), then null at 250,000 (the window must be kept: 62%, same crossing), then 63% at 252,000. One line, not two.
+sl19() { printf '{"session_id":"s19","version":"2.1.340","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":%s,"used_percentage":%s},"transcript_path":"%s"}' "\$1" "\$2" "\$3" | bash "$SD/statusline-context.sh" > /dev/null 2>&1; }
+sl19 240000 60 "$T/tr240.jsonl"; run null1 "$T/in/s19.json" --model opus
+sl19 250000 null "$T/tr250.jsonl"; run null2 "$T/in/s19.json" --model opus
+sl19 252000 63 "$T/tr252.jsonl"; run null3 "$T/in/s19.json" --model opus
 # The same feed without used_percentage: the maximum, as before (22% of 1M: under the target).
 printf '{"session_id":"s17","model":{"display_name":"M"},"context_window":{"context_window_size":1000000,"total_input_tokens":220200},"transcript_path":"$T/tr220.jsonl"}' \
   | bash "$SD/statusline-context.sh" > /dev/null 2>&1
@@ -152,6 +160,9 @@ grep -qF "is 60% of this session's 400k auto-compact window (Claude Code compact
 ! grep -qF 'compacts this session at' <<<"$o" && grn "the line no longer names the window as where Claude Code compacts" || red "old wording: '$o'"
 grep -q 'CTXHINT pct=60 used=240000 window=400000 max=1000000' "$T/lc/lifecycle.log" 2>/dev/null \
   && grn "the lifecycle log names both windows (CTXHINT ... window=400000 max=1000000)" || red "CTXHINT line: $(grep CTXHINT "$T/lc/lifecycle.log" | tail -1)"
+said null1 && ! said null2 && ! said null3 \
+  && grn "one crossing with a null used_percentage render in it: one line (the kept window kept the crossing's marker)" \
+  || red "null mid-crossing: null1=$(said null1 && echo spoke) null2=$(said null2 && echo spoke) null3=$(said null3 && echo spoke); ctx-used '$(cat "$T/lc/ctx-used.s19" 2>/dev/null)'"
 n=0; for i in 1 2 3 4 5 6; do said "par$i" && n=$((n+1)); done
 [ "$n" = 1 ] && grn "six parallel tool calls over the target: exactly one line" || red "parallel tool calls: $n lines"
 
