@@ -166,6 +166,7 @@ There are two ways in; use one:
   Turned on at claude.ai instead (Customize > Plugins), it reaches Claude Code as `kijito@synced` when Claude
   Code starts signed in with that account (see [the plugin](#claude-app-chat--cowork-plugin)).
 - **A pane that runs unattended (the self-clear loop): an API key.** Nobody is there to sign in again.
+- **[ReMynd](https://remyndai.com)** - Desktop app that gives your computer local photographic memory for you and your AI agents. Works with Claude Code, Codex, or any MCP agent on the free plan; stored on your computer by default.
   Create a key on https://kijito.ai/account (API keys) and tick all four scopes the loop needs:
   `memory.read`, `memory.write`, `memory.curate` and `memory.dream`. The memory pass corrects and fades
   memories, so a key without `memory.curate` gets through setup and fails at the first unattended pass.
