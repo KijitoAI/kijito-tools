@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.32
+
+- **The installer turns Claude Code's automatic compaction off.** Claude Code compacts automatically by default
+  now, and a compaction summarises the conversation and drops detail. A Kijito session keeps what matters in
+  memory instead, and is recycled with `/kijito-qa-memory` and `/clear`. Claude Code has two automatic
+  compactions, so the installer sets both: `DISABLE_AUTO_COMPACT=1` in `env` (manual `/compact` still works)
+  and `"idleCompaction": false`. Each one is written only where `settings.json` has no value of its own.
+  `--keep-autocompact` leaves both alone, and the installer prints what it did. The README's install section
+  and settings table say so. `tests/install_autocompact_test.sh` runs the real installer in throwaway homes
+  (fresh install, your values kept, `--keep-autocompact`, re-run), and its `--mutation` mode proves the checks
+  fail without the change. It runs in CI.
+
 ## 0.2.31
 
 - **The plugin installs from Anthropic's plugin directory again: `claude plugin install
