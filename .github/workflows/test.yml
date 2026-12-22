@@ -64,6 +64,7 @@ jobs:
       - name: first-time install path - installer output, --persona and the inbox start helper
         run: |
           bash tests/install_stranger_path_test.sh
+          bash tests/install_autocompact_test.sh --mutation
           bash tests/persona_flag_test.sh
           bash tests/inbox_start_test.sh
           bash tests/inbox_start_trust_test.sh
