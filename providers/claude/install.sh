@@ -25,7 +25,7 @@ STATUSLINE_FORCE=0
 # --keep-autocompact: leave Claude Code's automatic compaction on. Without it the installer turns it off
 # (DISABLE_AUTO_COMPACT=1 in env, and "idleCompaction": false), but only where settings.json has no value of
 # its own for either: a compaction summarises the conversation and drops detail, while Kijito keeps it in
-# memory and recycles the session with /kijito-qa-memory and /clear instead (Jason, 2026-12-22).
+# memory and recycles the session with /kijito-qa-memory and /clear instead.
 KEEP_AUTOCOMPACT=0
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Does the installer turn Claude Code's automatic compaction off, without overriding a value the user set?
 #
-# WHY THIS EXISTS (Jason, 2026-12-22: "make sure autocompact is turned off, Anthropic defaulted that to on for
-# everyone a bit back (that goes for everyone using Kijito)"). A compaction summarises the conversation and drops
-# detail; a Kijito session keeps what matters in memory and is recycled with /kijito-qa-memory and /clear. Claude
+# WHY THIS EXISTS (2026-12-22). Claude Code now turns automatic compaction on by default, and a compaction summarises the
+# conversation and drops detail; a Kijito session keeps what matters in memory and is recycled with /kijito-qa-memory and /clear. Claude
 # Code has TWO automatic compactions: the threshold one (DISABLE_AUTO_COMPACT / autoCompactEnabled) and the idle
 # one ("idleCompaction", on by default), so the installer sets both, each only where settings.json has no value.
 #
