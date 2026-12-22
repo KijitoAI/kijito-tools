@@ -288,7 +288,11 @@ the status line (unless you have your own, which it keeps; `--statusline` replac
 SessionStart hooks (catch-up and connector check), the PostToolUse recycle hint (`recycle-hint.sh`, see
 [Self-clear gate](#self-clear-gate)), `totalTokensReminder: "countdown"` (meant to put a
 live count of the tokens left in the agent's context; only if you had no value of your own), and
-`KIJITO_AUTOCATCHUP_DELAY` in `env`. `totalTokensReminder` is not in Claude Code's public
+`KIJITO_AUTOCATCHUP_DELAY` in `env`. It also turns Claude Code's automatic compaction off,
+`DISABLE_AUTO_COMPACT=1` in `env` and `"idleCompaction": false`, each only where you have no value of your
+own: a compaction summarises the conversation and drops detail, while a Kijito session keeps what matters in
+memory and is recycled with `/kijito-qa-memory` and `/clear` (pass `--keep-autocompact` to leave compaction
+as it is; manual `/compact` keeps working either way). `totalTokensReminder` is not in Claude Code's public
 [settings reference](https://code.claude.com/docs/en/settings-reference), so it may do nothing on your
 version or change without notice; the measurement that does not depend on it is `~/.claude/myctx.sh`, which
 reads the session's own token counts and is what the snippet tells the agent to run. It backs up `settings.json` and merges with `jq`, so it
@@ -811,6 +815,7 @@ in the shell that runs `claude-armed.sh`, and the installer's in the shell that 
 | `KIJITO_SELFCLEAR_DELAY` | `3.0` | Seconds `self-clear.sh` waits before it types `/clear`. |
 | `KIJITO_SEND_SETTLE` | `1.2` | Seconds between typing a prompt into the pane and pressing Enter (self-clear, auto-send, heartbeat). |
 | `KIJITO_AUTOCATCHUP_DELAY` | `4.0` (the installer writes it) | Seconds the post-`/clear` auto-send waits for the session to be ready before it types the catch-up prompt. |
+| `DISABLE_AUTO_COMPACT` | `1` (the installer writes it unless you set it or pass `--keep-autocompact`) | Claude Code's own switch: `1` stops automatic compaction (manual `/compact` still works). Its idle compaction is the separate `"idleCompaction"` setting, which the installer sets to `false` on the same terms. |
 | `KIJITO_AUTOCATCHUP_PROMPT` | the `kijito-start` prompt | Your own text for the catch-up prompt an armed pane sends itself. |
 | `KIJITO_AUTOCATCHUP` | unset | `1` arms every session that has it. `claude-armed.sh` sets it for the claude it launches; in the `env` block of `settings.json` it would arm every session on the machine. `arm-session.sh off` overrides it per pane. |
 | `KIJITO_API_TOKEN_FILE` | `~/.claude/.kijito_api_token` | The key file `claude-armed.sh` loads into `KIJITO_API_TOKEN`. |

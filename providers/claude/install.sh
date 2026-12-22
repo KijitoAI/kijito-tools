@@ -22,6 +22,11 @@ ALLOW_LOOP=0
 # --statusline: use the kijito-tools status line even where settings.json already has one of the user's
 # own. Without it a status line that is not ours is kept (README: the installer leaves your settings alone).
 STATUSLINE_FORCE=0
+# --keep-autocompact: leave Claude Code's automatic compaction on. Without it the installer turns it off
+# (DISABLE_AUTO_COMPACT=1 in env, and "idleCompaction": false), but only where settings.json has no value of
+# its own for either: a compaction summarises the conversation and drops detail, while Kijito keeps it in
+# memory and recycles the session with /kijito-qa-memory and /clear instead (Jason, 2026-12-22).
+KEEP_AUTOCOMPACT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --persona)   [ $# -ge 2 ] || { echo "ERROR: --persona needs a name. Nothing was installed." >&2; exit 2; }
@@ -29,6 +34,7 @@ while [ $# -gt 0 ]; do
     --persona=*) PERSONA_ARG="${1#*=}"; PERSONA_GIVEN=1; shift ;;
     --allow-loop) ALLOW_LOOP=1; shift ;;
     --statusline) STATUSLINE_FORCE=1; shift ;;
+    --keep-autocompact) KEEP_AUTOCOMPACT=1; shift ;;
     *)           shift ;;
   esac
 done
@@ -203,11 +209,16 @@ case "$SL_OLD" in
 esac
 SL_KEEP=false
 [ -n "$SL_OLD" ] && [ "$SL_OURS" = 0 ] && [ "$STATUSLINE_FORCE" = 0 ] && SL_KEEP=true
-jq --arg home "$DEST" --argjson hook "$HOOK" --argjson ptu "$PTU_HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" '
+KEEP_AC=false; [ "$KEEP_AUTOCOMPACT" = 1 ] && KEEP_AC=true
+jq --arg home "$DEST" --argjson hook "$HOOK" --argjson ptu "$PTU_HOOK" --argjson loop "$LOOP_JSON" --argjson keepsl "$SL_KEEP" --argjson keepac "$KEEP_AC" '
   .statusLine = (if $keepsl then .statusLine
                  else {type:"command", command:("bash " + $home + "/statusline-context.sh"), padding:0} end)
   | .totalTokensReminder = (.totalTokensReminder // "countdown")
   | .env = ((.env // {}) + {KIJITO_AUTOCATCHUP_DELAY: ((.env.KIJITO_AUTOCATCHUP_DELAY) // "4.0")})
+  | if $keepac then . else
+      .env = (.env + {DISABLE_AUTO_COMPACT: ((.env.DISABLE_AUTO_COMPACT) // "1")})
+      | .idleCompaction = (if has("idleCompaction") then .idleCompaction else false end)
+    end
   | .hooks = (.hooks // {})
   | .hooks.SessionStart = (
       ((.hooks.SessionStart // [])
@@ -253,6 +264,14 @@ fi
 echo "  (it sets the status line unless you have your own, the SessionStart hooks, a PostToolUse hook that tells an"
 echo "  armed pane once when its measured context passes the recycle target, totalTokensReminder \"countdown\" if you"
 echo "  had none, and KIJITO_AUTOCATCHUP_DELAY)"
+if [ "$KEEP_AUTOCOMPACT" = 1 ]; then
+  echo "→ Left automatic compaction as it was (--keep-autocompact)."
+else
+  _ac=$(jq -r '"DISABLE_AUTO_COMPACT=\((.env.DISABLE_AUTO_COMPACT) // "unset"), idleCompaction=\(if has("idleCompaction") then .idleCompaction else "unset" end)"' "$SET_REAL" 2>/dev/null || true)
+  echo "→ Automatic compaction: off unless you had set it yourself ($_ac). A compaction summarises the"
+  echo "  conversation and drops detail; with Kijito the session keeps what matters in memory and is recycled"
+  echo "  with /kijito-qa-memory and /clear instead. Run the installer with --keep-autocompact to leave it on."
+fi
 _sl_show=$(printf '%s' "$SL_OLD" | head -c 120)
 if [ "$SL_KEEP" = true ]; then
   echo "→ Kept your own status line ($_sl_show)."
