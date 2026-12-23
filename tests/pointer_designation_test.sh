@@ -37,6 +37,11 @@ section() { awk -v h="$2" 'index($0, h) == 1 { on = 1; print; next } on && /^## 
 CALL='kijito_persona\(action="set_pointer", persona="<P>", memory_id=<[a-z ]*id>\)'
 REST='POST /api/persona/pointer'
 HEAD='## Your current state \(pointer \[<[a-z ]*id>\]\)'
+GETP='kijito_persona\(action="get_pointer", persona="<P>"\)'
+GETREST='GET /api/persona/pointer\?persona=<P>'
+LIVE='Current-state pointer of "<P>": \[<[a-z ]*id>\] — live\.'
+NOSESSION='without counting as a session'
+FALLBACK='without `get_pointer` answers that the action is unknown'
 
 # Every check is "this text matches these patterns (all of them)". Run once on an empty document first:
 # a pattern that matches nothing-at-all can never fail, so it would bless any skill.
@@ -46,7 +51,7 @@ check() {  # label, text, patterns...
   if [ -z "$miss" ]; then grn "$label"; else red "$label — missing:$miss"; fi
 }
 echo "selftest: every pattern rejects an empty document"
-for pat in "$CALL" "$REST" "$HEAD" 'never (create|write) a second' 'No current-state pointer is designated' \
+for pat in "$CALL" "$REST" "$HEAD" "$GETP" "$GETREST" "$LIVE" "$NOSESSION" "$FALLBACK" 'never (create|write) a second' 'No current-state pointer is designated' \
            'optional convenience' 'Do not start Phase 4' 'FAIL the boot if startup says'; do
   grep -Eqi -- "$pat" /dev/null && red "VACUOUS: '$pat' matches an empty document" || grn "non-vacuous: $pat"
 done
@@ -63,12 +68,17 @@ check "creates the note, designates it with set_pointer (MCP and REST), and veri
 check "the project CLAUDE.md is only an optional convenience, skipped where the edit would wait for approval" "$B" \
   'CLAUDE\.md` is an optional convenience' 'not the mechanism' 'unattended pane'
 
+check "Path B verifies the designation with get_pointer (MCP and REST, not a session), with the startup fallback" "$B" \
+  "$GETP" "$GETREST" "$LIVE" "$NOSESSION" "$FALLBACK"
+
 echo "kijito-start, Path A (existing persona, note not designated):"
 check "recognises an undesignated persona by startup's own words, finds the EXISTING note, designates it" "$A" \
   'No current-state pointer is designated for "<P>"' 'Your likely current-state note is \[<id>\]' \
   'never create a second note while one exists' "$CALL" "$REST"
 check "verifies the designation and fails closed on two candidate notes" "$A" \
   'confirm it now shows `## Your current state \(pointer \[<id>\]\)`' 'fail closed'
+check "Path A verifies the designation with get_pointer (MCP and REST, not a session), with the startup fallback" "$A" \
+  "$GETP" "$GETREST" "$LIVE" "$NOSESSION" "$FALLBACK"
 check "names the server's refusals and the stale-tool-list case" "$A" \
   "another persona's memory" 'retired one' 'cached an old tool list'
 grep -q 'record its ID (in your project `CLAUDE.md` is a good place)' "$START" \
@@ -78,6 +88,8 @@ echo "kijito-qa-memory:"
 check "Phase 3: designate (never a second note), create+designate when none exists, verify before Phase 4" "$P3" \
   'DESIGNATED, not just written' 'never write a second one' "$CALL" "$REST" \
   'CREATE one as a stable memory, then designate it' "$HEAD" 'Do not start Phase 4 until it does' 'optional convenience'
+check "Phase 3 verifies the designation with get_pointer (MCP and REST, not a session), with the startup fallback" "$P3" \
+  "$GETP" "$GETREST" "$LIVE" "$NOSESSION" "$FALLBACK"
 check "Phase 3: kijito_update keeps the designation and kijito_correct moves it" "$P3" \
   '`kijito_update` keeps the designation' 'moves it to the correction'
 check "Phase 4: the cold boot fails when startup shows no designated pointer" "$P4" \
