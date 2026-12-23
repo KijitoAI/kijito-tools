@@ -117,6 +117,10 @@ Verified organizations); in Claude Code, this repo's session catch-up hook does 
 
 ## Install
 
+What to install for each client (and what to leave out, so nothing runs twice) is one table, kept by the Kijito
+service: https://kijito.ai/docs/connect#what-to-install, also as data at https://api.kijito.ai/api/setup-text
+(its `stack` field, the way in first). For Claude Code that is the plugin or the connector, then this toolkit.
+
 ### Before you start
 
 - Node.js 18 or later, for `npx kijito-tools` (or Python 3.9+ for `pipx run`/`uvx`, or a git clone).
