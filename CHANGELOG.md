@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.33
+
+- **The skills confirm a pointer designation without starting a session.** `kijito-start` (Path A and Path B)
+  and `kijito-qa-memory` Phase 3 used to run `kijito_startup` again to check that the current-state pointer was
+  designated, and the server counts every startup as a session. They now read it with
+  `kijito_persona(action="get_pointer")` (REST `GET /api/persona/pointer`), live on api.kijito.ai since
+  2026-12-23, and fall back to `kijito_startup` on a server without that action. The Phase 4 cold boot still runs
+  `kijito_startup` on purpose. `tests/pointer_designation_test.sh` checks all three places (#31).
+- **The README links the per-client install table.** The Install section points to
+  kijito.ai/docs/connect#what-to-install and its data source, `GET /api/setup-text` (`stack`), so what to
+  install for each client is kept in one place.
+
 ## 0.2.32
 
 - **The installer turns Claude Code's automatic compaction off.** Claude Code compacts automatically by default
