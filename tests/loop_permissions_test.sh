@@ -34,7 +34,7 @@
 #      (keeping the user's rules and their order, no duplicates on a re-run), and says once that the rules
 #      apply to every session and that kijito_persona also allows retire, merge and rename;
 #   E. the MCP rules are per tool: the tool names are DERIVED from the text of the skills, the hook and the
-#      snippet, and each one is allowed under each of the three connections the README names, with no
+#      snippet, and each one is allowed under each of the four connections the README names, with no
 #      wildcard and nothing that reaches kijito_admin, kijito_api_key, kijito_configure, kijito_unlock or
 #      kijito_theme (those five are named in the README as left out). A new mention without a rule fails.
 #      kijito_dream is among them (the fourth cold eval, 2026-12-16, stall 2): the Kijito server's own MCP
@@ -479,7 +479,7 @@ rules = json.load(open(rules_path))["allow"]
 for a in extra:
     if a.startswith("RULE:"):
         rules.append(a[5:])
-PREFIXES = ("mcp__kijito__", "mcp__plugin_kijito_kijito__", "mcp__claude_ai_Kijito_ai__")
+PREFIXES = ("mcp__kijito__", "mcp__plugin_kijito_kijito__", "mcp__claude_ai_Kijito_ai__", "mcp__claude_ai_Kijito__")
 NEVER = ("kijito_admin", "kijito_api_key", "kijito_configure", "kijito_unlock", "kijito_theme")
 def rd(p): return open(p, encoding="utf-8").read()
 src = {
@@ -516,16 +516,16 @@ for t in sorted(named):
     if t in NEVER:
         continue
     missing = [p + t for p in PREFIXES if p + t not in rules]
-    say(not missing, "%s (named by %s) is allowed under all three connections%s"
-        % (t, ", ".join(sorted(named[t])), "" if not missing else ": MISSING " + " ".join(missing)))
+    say(not missing, "%s (named by %s) is allowed under all %d connections%s"
+        % (t, ", ".join(sorted(named[t])), len(PREFIXES), "" if not missing else ": MISSING " + " ".join(missing)))
 mcp = [r for r in rules if r.startswith("mcp__")]
 for r in mcp:
     pre = next((p for p in PREFIXES if r.startswith(p)), None)
     tool = r[len(pre):] if pre else None
     if pre is None or "*" in r or tool not in named or tool in NEVER:
-        say(False, "rule %s is not one tool the loop names under one of the three connections" % r)
+        say(False, "rule %s is not one tool the loop names under one of the %d connections" % (r, len(PREFIXES)))
 n_tools = len([t for t in named if t not in NEVER])
-say(len(mcp) == 3 * n_tools, "%d MCP rules = %d tools x 3 connections, no wildcard" % (len(mcp), n_tools))
+say(len(mcp) == len(PREFIXES) * n_tools, "%d MCP rules = %d tools x %d connections, no wildcard" % (len(mcp), n_tools, len(PREFIXES)))
 # Claude Code's MCP rule forms: mcp__<server> (the whole server), mcp__<server>__*, mcp__<server>__<prefix>*,
 # and one exact tool.
 def reaches(rule, tool_full):
@@ -536,9 +536,9 @@ def reaches(rule, tool_full):
     return tool_full.startswith(rule + "__")
 for t in NEVER:
     hit = sorted(set(r for r in rules for p in PREFIXES if reaches(r, p + t)))
-    say(not hit, "no rule reaches %s under any of the three connections%s" % (t, "" if not hit else ": " + " ".join(hit)))
+    say(not hit, "no rule reaches %s under any of the %d connections%s" % (t, len(PREFIXES), "" if not hit else ": " + " ".join(hit)))
 sec = rd(readme_path).split("## Unattended panes: permissions", 1)[1].split("\n## ", 1)[0]
-say(all("`%s`" % p in sec for p in PREFIXES), "the README names the three connections by prefix: " + ", ".join(PREFIXES))
+say(all("`%s`" % p in sec for p in PREFIXES), ("the README names the %d connections by prefix: " % len(PREFIXES)) + ", ".join(PREFIXES))
 left = sec.split("Left out on purpose", 1)[1].split("\n\n", 1)[0] if "Left out on purpose" in sec else ""
 miss = [t for t in NEVER if "`%s`" % t not in left]
 say(not miss, "the README's 'Left out on purpose' names the five tools no rule allows%s"
@@ -562,10 +562,10 @@ pass=$((pass + $(grep -c '^ok ' "$T/out/e.txt"))); fail=$((fail + $(grep -c '^FA
 [ "$rc" = 0 ] || [ "$(grep -c '^FAIL ' "$T/out/e.txt")" -gt 0 ] || red "the MCP check exited $rc with no FAIL line"
 for t in kijito_dream kijito_remember_batch kijito_get_batch kijito_guide; do
   miss=""
-  for p in mcp__kijito__ mcp__plugin_kijito_kijito__ mcp__claude_ai_Kijito_ai__; do
+  for p in mcp__kijito__ mcp__plugin_kijito_kijito__ mcp__claude_ai_Kijito_ai__ mcp__claude_ai_Kijito__; do
     jq -e --arg r "$p$t" '.allow | index($r) != null' "$RULES" >/dev/null || miss="$miss $p$t"
   done
-  [ -z "$miss" ] && grn "$t is allowed under all three connections" || red "$t is not allowed:$miss"
+  [ -z "$miss" ] && grn "$t is allowed under all four connections" || red "$t is not allowed:$miss"
 done
 python3 - "$REPO/README.md" <<'PY' && grn "the README says kijito_dream is there because the server's own instructions end the wrap-up with it" \
   || red "the README does not say why kijito_dream is allowed"

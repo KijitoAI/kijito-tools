@@ -670,7 +670,25 @@ refused without rules), and in auto mode what the classifier approves goes ahead
       "mcp__claude_ai_Kijito_ai__kijito_remember",
       "mcp__claude_ai_Kijito_ai__kijito_remember_batch",
       "mcp__claude_ai_Kijito_ai__kijito_startup",
-      "mcp__claude_ai_Kijito_ai__kijito_update"
+      "mcp__claude_ai_Kijito_ai__kijito_update",
+      "mcp__claude_ai_Kijito__kijito_browse",
+      "mcp__claude_ai_Kijito__kijito_correct",
+      "mcp__claude_ai_Kijito__kijito_dream",
+      "mcp__claude_ai_Kijito__kijito_fade",
+      "mcp__claude_ai_Kijito__kijito_get",
+      "mcp__claude_ai_Kijito__kijito_get_batch",
+      "mcp__claude_ai_Kijito__kijito_guide",
+      "mcp__claude_ai_Kijito__kijito_hive_claim",
+      "mcp__claude_ai_Kijito__kijito_hive_inbox",
+      "mcp__claude_ai_Kijito__kijito_hive_release",
+      "mcp__claude_ai_Kijito__kijito_persona",
+      "mcp__claude_ai_Kijito__kijito_presence",
+      "mcp__claude_ai_Kijito__kijito_recall",
+      "mcp__claude_ai_Kijito__kijito_recent",
+      "mcp__claude_ai_Kijito__kijito_remember",
+      "mcp__claude_ai_Kijito__kijito_remember_batch",
+      "mcp__claude_ai_Kijito__kijito_startup",
+      "mcp__claude_ai_Kijito__kijito_update"
     ]
   }
 }
@@ -680,8 +698,10 @@ The MCP rules name, one by one, the 18 Kijito tools the loop's skills, hook and 
 (`kijito_browse`, `kijito_correct`, `kijito_dream`, `kijito_fade`, `kijito_get`, `kijito_get_batch`,
 `kijito_guide`, `kijito_hive_claim`, `kijito_hive_inbox`, `kijito_hive_release`, `kijito_persona`, `kijito_presence`,
 `kijito_recall`, `kijito_recent`, `kijito_remember`, `kijito_remember_batch`, `kijito_startup`,
-`kijito_update`), each under the three usual connections: a server named `kijito` (`mcp__kijito__`), the
-Kijito plugin (`mcp__plugin_kijito_kijito__`), and the claude.ai connector (`mcp__claude_ai_Kijito_ai__`). If
+`kijito_update`), each under the four usual connections: a server named `kijito` (`mcp__kijito__`), the
+Kijito plugin (`mcp__plugin_kijito_kijito__`), and the claude.ai connector, which Claude Code names after the
+connector's own name, so it is `mcp__claude_ai_Kijito_ai__` when the connector is called "Kijito.ai" and
+`mcp__claude_ai_Kijito__` when it is called "Kijito" (both are listed; `/mcp` shows yours). If
 you gave your Kijito server another name, add the same 18 rules under that name
 (`mcp__<that name>__kijito_startup` and so on), never `mcp__<that name>__*`. `kijito_dream` is there because
 the Kijito server's own instructions, which every connected client receives, end a session's wrap-up with it
