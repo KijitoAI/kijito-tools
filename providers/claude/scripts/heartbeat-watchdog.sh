@@ -71,7 +71,14 @@ command -v tmux >/dev/null 2>&1 || { lc_log HEARTBEAT_SKIP "no tmux"; exit 0; }
 
 # Change detection only — `cksum` is POSIX and present on both BSD and GNU userland, unlike md5sum
 # (absent on macOS, where it is `md5`). We need "did this differ", not a cryptographic digest.
-_pane_hash() { tmux capture-pane -p -t "$1" 2>/dev/null | tail -40 | cksum | awk '{print $1"-"$2}'; }
+# ⛔ CLAUDE CODE REPAINTS AN IDLE PANE BY ITSELF, AND THAT IS NOT WORK. About 75 minutes after a turn ends it
+# redraws its notice line in place with "new task? /clear to save <N>k tokens" in front of any notice already
+# there (measured 2026-12-30 on a Mac pane). Hashed raw, that repaint read as "the pane is working again": it
+# lifted every `done` marker after ~80 minutes and restarted the idle nudges. So the hash drops that hint and
+# each line's leading/trailing blanks (the notice is right-aligned, so the hint shifts its padding). LC_ALL=C:
+# byte-wise and never "illegal byte sequence" on BSD sed; [^·] then excludes the separator's two bytes.
+_pane_norm() { LC_ALL=C sed -E 's#(new task\? )?/clear to save [^·]*(· )?##; s/^[[:space:]]+//; s/[[:space:]]+$//'; }
+_pane_hash() { tmux capture-pane -p -t "$1" 2>/dev/null | tail -40 | _pane_norm | cksum | awk '{print $1"-"$2}'; }
 
 # ── THE UNCONSUMED-STREAM CHECK ──────────────────────────────────────────────────────────────────
 # WHY: a Claude usage-limit hit ends the agent's turn loop, and the wake-capable consumer (the inbox

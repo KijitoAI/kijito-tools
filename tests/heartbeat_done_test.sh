@@ -92,6 +92,31 @@ grep -q "HEARTBEAT_RESUME target_pane=$PA the done pane is working again" "$LC/l
 wait_for '[ "$(nudges)" -ge 1 ]' 20 && grn "and when it goes idle again it is nudged (the backup is back)" || red "no nudge after the done pane worked again"
 for p in "${WDPIDS[@]}"; do kill "$p" 2>/dev/null; done; WDPIDS=()
 
+echo "Claude Code's own idle hint is not work (a settled done pane stays done):"
+# Measured 2026-12-30 (river, Mac seat): about 75 minutes after a turn ends, Claude Code repaints its notice
+# line in place, adding "new task? /clear to save <N>k tokens" before any notice already there. That repaint
+# changed the pane hash, so the done marker lifted and the idle nudges came back about every 80 minutes.
+: > "$T/state/received"
+inpane bash "$ARM" done >/dev/null 2>&1
+resumes_before=$(grep -c "HEARTBEAT_RESUME target_pane=$PA" "$LC/lifecycle.log")
+PTY=$(tm display-message -p -t "$PA" '#{pane_tty}')
+printf '%40s%s\n' '' '✔ Update installed · /restart to apply' > "$PTY"        # a notice line, drawn right-aligned
+start_wd
+sleep 4                                                # settles with the notice line as its baseline
+printf '\033[1A\r\033[2K%s\n' '  new task? /clear to save 239k toke… · ✔ Update installed · /restart to apply' > "$PTY"
+sleep 6
+[ -s "$LC/done.$PA" ] && [ "$(grep -c "HEARTBEAT_RESUME target_pane=$PA" "$LC/lifecycle.log")" = "$resumes_before" ] \
+  && grn "the idle hint repainting the notice line did not lift the done marker" || red "Claude Code's idle hint lifted the done marker"
+[ "$(nudges)" = 0 ] && grn "and the done pane was not nudged" || red "the idle hint led to $(nudges) nudge(s)"
+printf '\n' > "$PTY"                                   # step onto a blank row (the capture does not change)
+sleep 2
+printf '\033[1A\r\033[2K%s\n' '  new task? /clear to save 240k tokens' > "$PTY"   # the hint alone repaints that blank row
+sleep 4
+[ -s "$LC/done.$PA" ] && grn "the hint on its own line does not lift it either" || red "the bare idle hint lifted the done marker"
+printf '%s\n' 'real output from new work' > "$PTY"                               # the control: real output
+wait_for '[ ! -e "$LC/done.$PA" ]' 15 && grn "control: real output still lifts the done marker" || red "real output no longer lifts the done marker"
+for p in "${WDPIDS[@]}"; do kill "$p" 2>/dev/null; done; WDPIDS=()
+
 echo "a done pane whose inbox goes deaf still gets the deaf-inbox nudge:"
 : > "$T/state/received"
 inpane bash "$ARM" done >/dev/null 2>&1
