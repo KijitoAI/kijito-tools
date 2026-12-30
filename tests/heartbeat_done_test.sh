@@ -117,6 +117,27 @@ printf '%s\n' 'real output from new work' > "$PTY"                              
 wait_for '[ ! -e "$LC/done.$PA" ]' 15 && grn "control: real output still lifts the done marker" || red "real output no longer lifts the done marker"
 for p in "${WDPIDS[@]}"; do kill "$p" 2>/dev/null; done; WDPIDS=()
 
+echo "marking done AGAIN after a short burst of work starts a fresh baseline:"
+# Measured 2026-12-30 (river, Mac seat): a settled done pane woke for mail, worked for a few minutes, ran
+# `arm-session.sh done` again and printed its last reply, all between two polls. The watchdog still held the
+# FIRST episode's settled baseline, saw the changed screen and lifted the new marker three minutes after it
+# was written, so the idle nudge came back. A newer done_at in the marker is a new episode, not new work.
+: > "$T/state/received"
+inpane bash "$ARM" done >/dev/null 2>&1
+resumes_before=$(grep -c "HEARTBEAT_RESUME target_pane=$PA" "$LC/lifecycle.log")
+start_wd
+sleep 4                                                # the first episode settles
+sleep 1                                                # done_at has 1 s resolution: make the new stamp differ
+inpane bash "$ARM" done >/dev/null 2>&1                # the agent marks done again ...
+printf '%s\n' 'the last reply after done' > "$PTY"     # ... and its final reply lands after the marker
+sleep 6
+[ -s "$LC/done.$PA" ] && [ "$(grep -c "HEARTBEAT_RESUME target_pane=$PA" "$LC/lifecycle.log")" = "$resumes_before" ] \
+  && grn "a fresh done (newer done_at) re-baselines instead of lifting" || red "the watchdog lifted a done marker written after the work it saw"
+[ "$(nudges)" = 0 ] && grn "and the re-marked pane was not nudged" || red "the re-marked pane got $(nudges) nudge(s)"
+printf '%s\n' 'genuinely new work' > "$PTY"            # the control: output after the new episode settled
+wait_for '[ ! -e "$LC/done.$PA" ]' 15 && grn "control: new output after the fresh episode settles still lifts it" || red "new output no longer lifts the re-marked done"
+for p in "${WDPIDS[@]}"; do kill "$p" 2>/dev/null; done; WDPIDS=()
+
 echo "a done pane whose inbox goes deaf still gets the deaf-inbox nudge:"
 : > "$T/state/received"
 inpane bash "$ARM" done >/dev/null 2>&1
