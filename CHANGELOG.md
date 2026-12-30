@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.35
+
+- **Marking done again starts fresh.** A finished pane that woke for mail, worked briefly, ran
+  `arm-session.sh done` again and printed its last reply could do all of it between two heartbeat polls; the
+  heartbeat compared the reply with the earlier settled screen, read it as new work and lifted the marker it had
+  just been given. The marker's `done_at` now travels with the baseline, so a newer one starts a new baseline
+  instead. Output after that still lifts the marker (#36).
+
 ## 0.2.34
 
 - **A finished pane stays finished.** About 75 minutes after a turn ends, Claude Code repaints its notice line with
