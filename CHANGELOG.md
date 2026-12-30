@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.34
+
+- **A finished pane stays finished.** About 75 minutes after a turn ends, Claude Code repaints its notice line with
+  "new task? /clear to save <N>k tokens". The backup heartbeat read that repaint as new work, so every
+  `arm-session.sh done` marker lifted after about 80 minutes and the idle nudges came back. The heartbeat now
+  ignores that hint (and the padding it shifts) when it decides whether the pane changed; real output still lifts
+  the marker. `tests/heartbeat_done_test.sh` drives the real watchdog through it (#34).
+- **The loop permissions also cover a claude.ai connector named `Kijito`.** Claude Code names a connector's tools
+  after the connector, so a connector called `Kijito` gives `mcp__claude_ai_Kijito__kijito_*`, which none of the
+  `mcp__claude_ai_Kijito_ai__` rules matched: an unattended pane installed with `--allow-loop` stopped on its
+  first Kijito call. The rules now list both names (#33).
+
 ## 0.2.33
 
 - **The skills confirm a pointer designation without starting a session.** `kijito-start` (Path A and Path B)
