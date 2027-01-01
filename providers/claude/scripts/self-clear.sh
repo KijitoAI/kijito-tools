@@ -30,6 +30,9 @@ lc_is_armed "$PANE" || refuse "not an armed pane — self-clear only runs in aut
 tok="$(lc_qa_token)"; ttl="${KIJITO_QA_TTL:-1800}"
 [ -f "$tok" ] || refuse "no kijito-qa-memory pass — run /kijito-qa-memory first (it cold-boot-verifies, then records the token)" 5
 age=$(( $(lc_now) - $(cat "$tok" 2>/dev/null || echo 0) ))
+# A negative age (a token dated in the future: the clock stepped back, or the token was written under a
+# skewed clock) is NOT fresh: it would otherwise pass every check below until real time caught up.
+[ "$age" -ge 0 ] || refuse "kijito-qa-memory pass is dated in the future (${age}s; the clock moved back?) — re-run /kijito-qa-memory" 5
 [ "$age" -le "$ttl" ] || refuse "kijito-qa-memory pass is stale (${age}s > ${ttl}s) — re-run /kijito-qa-memory" 5
 
 # Cycle COUNTER, telemetry only. NOT a gate.

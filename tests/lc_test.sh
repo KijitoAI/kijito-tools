@@ -92,6 +92,12 @@ KIJITO_AUTOCATCHUP=1 bash "$QP" >/dev/null 2>&1
 tok_dir="$LCT"; stale=$(( $(date +%s) - 99999 ))
 for f in "$tok_dir"/qa-pass.*; do [ -f "$f" ] && echo "$stale" > "$f"; done
 KIJITO_AUTOCATCHUP=1 KIJITO_QA_TTL=1800 TMUX="$TM" TMUX_PANE="$P" bash "$SC" >/dev/null 2>&1; chk "stale handoff refused" 5 $?
+# A token dated in the FUTURE (a backward clock step) has a negative age, which passed `age <= ttl`
+# (kijito-tools QA note, OpenCode plan QA-7 L6): it must refuse the same way.
+KIJITO_AUTOCATCHUP=1 bash "$QP" >/dev/null 2>&1
+future=$(( $(date +%s) + 99999 ))
+for f in "$tok_dir"/qa-pass.*; do [ -f "$f" ] && echo "$future" > "$f"; done
+KIJITO_AUTOCATCHUP=1 KIJITO_QA_TTL=1800 TMUX="$TM" TMUX_PANE="$P" bash "$SC" >/dev/null 2>&1; chk "future-dated handoff refused" 5 $?
 # And a FRESH token fires, proving the gate discriminates rather than always refusing (both
 # directions — a gate that only ever refuses is not a gate, it is an outage).
 KIJITO_AUTOCATCHUP=1 bash "$QP" >/dev/null 2>&1
