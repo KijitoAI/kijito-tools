@@ -56,12 +56,33 @@ u=$(for _ in $(seq 200); do LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/nul
   || ok "200 nonces are 200 DISTINCT values" 0 "got $u -- byte-identical nudges is the defect this closes"
 
 # Fallback must also satisfy the length contract: a degraded generator that
-# silently emits a short nonce would look like it worked.
-f="$(date +%s%N | cksum | tr -dc '0-9' | head -c 11)"
+# silently emits a short nonce would look like it worked. This runs the
+# SCRIPT'S OWN kj_fallback_nonce (extracted between its BEGIN/END lines), not
+# a copy of its logic: the copy that stood here passed while the real code
+# was ~2% short (cksum's CRC is 1-10 digits; the 0.2.35 `test` run went red).
+fn_src="$(sed -n '/^# kj_fallback_nonce BEGIN$/,/^# kj_fallback_nonce END$/p' "$SCRIPT")"
+case "$fn_src" in *'kj_fallback_nonce()'*) ok "kj_fallback_nonce is extractable from the script" 1;;
+  *) ok "kj_fallback_nonce is extractable from the script" 0 "no BEGIN/END block in $SCRIPT";; esac
+eval "$fn_src"
+f="$(kj_fallback_nonce 2>/dev/null)"
 [ ${#f} -eq 11 ] && ok "the /dev/urandom FALLBACK is also 11 chars" 1 \
   || ok "the /dev/urandom FALLBACK is also 11 chars" 0 "len=${#f}"
+case "$f" in *[!0-9]*|'') ok "the FALLBACK is digits only" 0 "$f";; *) ok "the FALLBACK is digits only" 1;; esac
 
-# The fallback is ~36 bits, BELOW the >=64-bit floor. A weak nonce is
+# Force the short-CRC case deterministically: a stub cksum that prints a
+# 5-digit CRC (the real one does this for ~1 in 100,000 inputs, and gives 8
+# digits for ~2%). The real function must still give 11; the OLD expression
+# must give fewer, or this check cannot see the defect it exists for.
+stub="$(mktemp -d)"; trap 'rm -rf "$stub"' EXIT
+printf '#!/bin/sh\ncat >/dev/null\necho "12345 20"\n' >"$stub/cksum"; chmod +x "$stub/cksum"
+fs="$(PATH="$stub:$PATH" kj_fallback_nonce 2>/dev/null)"
+[ "$fs" = "00000012345" ] && ok "a short CRC is zero-padded to 11 digits" 1 \
+  || ok "a short CRC is zero-padded to 11 digits" 0 "got '$fs'"
+old_form="$(PATH="$stub:$PATH"; date +%s%N | cksum | tr -dc '0-9' | head -c 11)"
+[ ${#old_form} -ne 11 ] && ok "mutation: the OLD fallback form is short under the same stub" 1 \
+  || ok "mutation: the OLD fallback form is short under the same stub" 0 "old form gave ${#old_form} chars; the stub no longer forces the defect"
+
+# The fallback is ~32 bits, BELOW the >=64-bit floor. A weak nonce is
 # byte-indistinguishable from a strong one at the point of use, so the
 # downgrade must ANNOUNCE itself or it is a silent false-calm path.
 grep -q 'HEARTBEAT_NONCE_DEGRADED' "$SCRIPT" \
