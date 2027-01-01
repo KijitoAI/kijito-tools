@@ -80,6 +80,16 @@ command -v tmux >/dev/null 2>&1 || { lc_log HEARTBEAT_SKIP "no tmux"; exit 0; }
 _pane_norm() { LC_ALL=C sed -E 's#(new task\? )?/clear to save [^·]*(· )?##; s/^[[:space:]]+//; s/[[:space:]]+$//'; }
 _pane_hash() { tmux capture-pane -p -t "$1" 2>/dev/null | tail -40 | _pane_norm | cksum | awk '{print $1"-"$2}'; }
 
+# The degraded wake nonce, used only when /dev/urandom cannot be read: cksum's CRC of the clock, zero-padded
+# to exactly 11 digits. cksum prints the CRC as 1-10 decimal digits, so the old form (every digit of
+# `cksum` output, cut to 11) was 10 digits whenever the CRC was under 10^8, about 2% of runs (the 0.2.35
+# `test` run went red on it). ~32 bits, BELOW the >=64-bit floor, which is why the caller logs
+# HEARTBEAT_NONCE_DEGRADED. tests/heartbeat_nonce_test.sh extracts and runs THIS function (the
+# kj_fallback_nonce BEGIN/END lines), so keep it on those lines and free of outside state.
+# kj_fallback_nonce BEGIN
+kj_fallback_nonce() { printf '%011d' "$(date +%s%N | cksum | cut -d' ' -f1)"; }
+# kj_fallback_nonce END
+
 # ── THE UNCONSUMED-STREAM CHECK ──────────────────────────────────────────────────────────────────
 # WHY: a Claude usage-limit hit ends the agent's turn loop, and the wake-capable consumer (the inbox
 # waiter's tail, or a Monitor's) dies, expires or fires with nobody left to re-arm it. When the limit clears NOTHING re-arms it: the producer keeps writing
@@ -226,13 +236,13 @@ while true; do
   _nonce="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 11)"
   if [ ${#_nonce} -ne 11 ]; then
     # DEGRADED GENERATOR -- and it must ANNOUNCE itself. The fallback is
-    # `date+cksum`, ~36 bits, BELOW the >=64-bit floor. A weak nonce is
+    # `date+cksum` (kj_fallback_nonce), ~32 bits, BELOW the >=64-bit floor. A weak nonce is
     # byte-indistinguishable from a strong one at the point of use, so a
     # silent downgrade is the false-calm shape this whole file exists to
     # remove: collisions would surface far downstream as two wakes that look
     # like one, and nothing would point back here.
-    _nonce="$(date +%s%N | cksum | tr -dc '0-9' | head -c 11)"
-    lc_log HEARTBEAT_NONCE_DEGRADED "urandom unavailable; ~36-bit fallback nonce=$_nonce"
+    _nonce="$(kj_fallback_nonce)"
+    lc_log HEARTBEAT_NONCE_DEGRADED "urandom unavailable; ~32-bit fallback nonce=$_nonce"
   fi
 
   # The pane goes in the MESSAGE BODY, not just the lc_log prefix: that prefix
